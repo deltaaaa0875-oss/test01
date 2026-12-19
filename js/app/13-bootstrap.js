@@ -1,6 +1,6 @@
 // ============================================================================
-// 12. RENDER & EVENT BOOTSTRAP
-// ฟังก์ชัน render หลัก และการผูก Event Listeners
+// 13. RENDER & EVENT BOOTSTRAP
+// ฟังก์ชัน render หลัก, การจัดการฟอร์ม/คีย์บอร์ด และการผูก Event Listeners
 // ============================================================================
 
 const staffPageViews = {
@@ -13,20 +13,36 @@ const staffPageViews = {
 function render() {
   const state = readState();
   const focused = document.activeElement;
-  const action = focused?.closest("#app") ? focused.dataset.action : null;
-  const value = focused?.dataset.value;
+  const inApp = Boolean(focused && focused.closest?.("#app"));
+  const focusedAction = inApp ? focused.dataset?.action : null;
+  const focusedValue = inApp ? focused.dataset?.value : null;
+  const focusedInputId = inApp && (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA") && focused.id
+    ? focused.id
+    : null;
+  const selectionStart = focusedInputId ? focused.selectionStart : null;
+  const selectionEnd = focusedInputId ? focused.selectionEnd : null;
 
   app.innerHTML = invalidTable
     ? invalidTableView()
     : customerTable
       ? customerView(state)
-      : staffLayout(staffPageViews[ui.page](state));
+      : !isStaffUnlocked()
+        ? staffPinLockView(state)
+        : staffLayout(staffPageViews[ui.page](state), state);
 
-  syncToastPosition();
+  syncToastPosition(state);
 
-  if (action) {
+  if (focusedInputId) {
+    const replacementInput = app.querySelector(`#${focusedInputId}`);
+    if (replacementInput) {
+      replacementInput.focus({ preventScroll: true });
+      if (typeof selectionStart === "number" && typeof replacementInput.setSelectionRange === "function") {
+        try { replacementInput.setSelectionRange(selectionStart, selectionEnd ?? selectionStart); } catch { /* Non-selectable input type */ }
+      }
+    }
+  } else if (focusedAction) {
     const replacement = [...app.querySelectorAll("[data-action]")]
-      .find(button => button.dataset.action === action && button.dataset.value === value);
+      .find(button => button.dataset.action === focusedAction && button.dataset.value === focusedValue);
     replacement?.focus({ preventScroll: true });
   }
 }
@@ -47,15 +63,15 @@ async function handleClick(event) {
   const button = event.target.closest("[data-action]");
   if (!button) return;
   const { action, value } = button.dataset;
+  if (!customerTable && !invalidTable && !isStaffUnlocked() && !PUBLIC_LOCKED_ACTIONS.has(action)) {
+    return;
+  }
   const handler = actionHandlers[action];
   if (!handler) return;
   await handler({ state: readState(), action, value, button, event });
 }
 
 function handleMenuFormSubmit(event) {
-  if (event.target.id !== "menu-form") return;
-  event.preventDefault();
-
   if (ui.uploadInProgress) {
     showToast(t("uploadInProgressNotice"));
     return;
@@ -69,6 +85,19 @@ function handleMenuFormSubmit(event) {
     input.reportValidity();
     return;
   }
+
+  const rawPrice = Number(form.get("price"));
+  const priceInput = event.target.elements.namedItem("price");
+  if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+    if (priceInput?.setCustomValidity) {
+      priceInput.setCustomValidity(t("priceInvalidMsg"));
+      priceInput.reportValidity();
+    } else {
+      showToast(t("priceInvalidMsg"));
+    }
+    return;
+  }
+  const price = roundMoney(rawPrice);
 
   const primaryDesc = String(form.get("description") || "").trim();
   const state = readState();
@@ -97,11 +126,13 @@ function handleMenuFormSubmit(event) {
   const changes = {
     name: canonicalName,
     category: form.get("category"),
-    price: Number(form.get("price")),
+    price,
     description: canonicalDesc,
     i18n,
     image,
     imageUrl,
+    hasSize: form.has("hasSize"),
+    hasNoodle: form.has("hasNoodle"),
     available: form.has("available")
   };
 
@@ -113,9 +144,114 @@ function handleMenuFormSubmit(event) {
   saveAndRender(state, t("toastMenuSaved"));
 }
 
+function handleSettingsFormSubmit(event) {
+  const formId = event.target.id;
+  const form = new FormData(event.target);
+  const state = readState();
+
+  if (formId === "settings-general-form") {
+    const count = clampTableCount(form.get("tableCount"));
+    state.settings = { ...(state.settings || {}), tableCount: count };
+    const ids = buildTableIds(count);
+    if (!ids.includes(ui.selected)) ui.selected = ids[0];
+    if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+    if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+    saveAndRender(state, t("toastSettingsSaved"));
+    systemSettingsModal(state, "general");
+    return;
+  }
+
+  if (formId === "settings-pin-form") {
+    const currentPin = String(form.get("currentPin") || "").trim();
+    const newPin = String(form.get("newPin") || "").trim();
+    const confirmPin = String(form.get("confirmPin") || "").trim();
+    if (!verifyStaffPin(currentPin)) {
+      showToast(t("toastPinCurrentWrong"));
+      return;
+    }
+    if (!/^\d{4,8}$/.test(newPin)) {
+      showToast(t("toastPinFormatInvalid"));
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showToast(t("toastPinMismatch"));
+      return;
+    }
+    updateStaffPin(newPin);
+    render();
+    systemSettingsModal(state, "security");
+    showToast(t("toastPinUpdated"));
+    return;
+  }
+
+  if (formId === "settings-sheets-form") {
+    saveSheetConfig({
+      webAppUrl: form.get("webAppUrl"),
+      secretToken: form.get("secretToken"),
+      autoSync: form.has("autoSync")
+    });
+    render();
+    systemSettingsModal(state, "sheets");
+    showToast(t("toastSettingsSaved"));
+    return;
+  }
+
+  if (formId === "settings-upload-form") {
+    saveCloudinaryConfig({
+      cloudName: form.get("cloudName"),
+      uploadPreset: form.get("uploadPreset"),
+      folder: form.get("folder"),
+      signedEndpoint: form.get("signedEndpoint")
+    });
+    systemSettingsModal(state, "upload");
+    showToast(t("toastSettingsSaved"));
+  }
+}
+
+function handleFormSubmit(event) {
+  const id = event.target?.id;
+  if (id === "menu-form") {
+    event.preventDefault();
+    handleMenuFormSubmit(event);
+    return;
+  }
+  if (id && id.startsWith("settings-")) {
+    event.preventDefault();
+    if (!isStaffUnlocked()) return;
+    handleSettingsFormSubmit(event);
+  }
+}
+
 function handleKeydown(event) {
+  // Keyboard PIN entry on staff lock screen
+  if (!customerTable && !invalidTable && !isStaffUnlocked() && !dialog.open) {
+    const tag = event.target?.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      if (/^\d$/.test(event.key)) {
+        event.preventDefault();
+        actionHandlers["pin-digit"]({ value: event.key });
+        return;
+      }
+      if (event.key === "Backspace") {
+        event.preventDefault();
+        actionHandlers["pin-back"]({});
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        actionHandlers["pin-clear"]({});
+        return;
+      }
+      if (event.key === "Enter" && ui.pinBuffer.length >= 4) {
+        event.preventDefault();
+        actionHandlers["pin-submit"]({});
+        return;
+      }
+    }
+  }
+
   if (event.key !== "Enter" && event.key !== " ") return;
-  const card = event.target.closest('.food-card[data-action="open-item"], .food-card[data-action="staff-open-item"]');
+  const card = event.target.closest?.('.food-card[data-action="open-item"], .food-card[data-action="staff-open-item"]');
   if (!card) return;
   event.preventDefault();
   card.click();
@@ -127,19 +263,24 @@ function handleInput(event) {
     ui.draftItem.note = value;
   } else if (id === "staff-menu-search") {
     ui.staffMenuQuery = value;
-    document.querySelector("#staff-food-grid").innerHTML = staffMenuGrid(readState());
+    const grid = document.querySelector("#staff-food-grid");
+    if (grid) grid.innerHTML = staffMenuGrid(readState());
   } else if (id === "menu-search") {
     ui.menuQuery = value;
-    document.querySelector("#menu-results").innerHTML = menuResults(readState());
+    const results = document.querySelector("#menu-results");
+    if (results) results.innerHTML = menuResults(readState());
   } else if (id === "sales-search") {
     ui.salesQuery = value;
-    document.querySelector("#sales-results").innerHTML = salesResults(readState());
+    ui.salesPage = 1;
+    const results = document.querySelector("#sales-results");
+    if (results) results.innerHTML = salesResults(readState());
   } else if (id === "customer-search") {
     ui.customerQuery = value;
-    document.querySelector("#customer-food-grid").innerHTML = customerMenuGrid(readState());
+    const grid = document.querySelector("#customer-food-grid");
+    if (grid) grid.innerHTML = customerMenuGrid(readState());
   }
-  if (name === "name" && event.target.closest("#menu-form")) {
-    event.target.setCustomValidity("");
+  if ((name === "name" || name === "price") && event.target.closest?.("#menu-form")) {
+    event.target.setCustomValidity?.("");
   }
 }
 
@@ -198,38 +339,58 @@ async function handleImageFileChange(fileInput) {
   }
 }
 
+async function handleImportJsonFile(fileInput) {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const restored = parseAndValidateBackupJson(text);
+    saveAndRender(restored, t("toastImportedJson"));
+    if (dialog.open) systemSettingsModal(restored, "data");
+  } catch (err) {
+    showToast(err?.message || t("importErrInvalidJson"));
+  } finally {
+    fileInput.value = "";
+  }
+}
+
 async function handleChange(event) {
   const target = event.target;
   if (target.id === "menu-image-file") {
     await handleImageFileChange(target);
     return;
   }
-  if (target.name === "image" && target.closest("#menu-form")) {
+  if (target.id === "import-json-file") {
+    await handleImportJsonFile(target);
+    return;
+  }
+  if (target.name === "image" && target.closest?.("#menu-form")) {
     resetUploadPreviewUI();
     return;
   }
   if (target.id === "qr-table") {
     qrModal(target.value);
-    document.querySelector("#qr-table").focus();
+    document.querySelector("#qr-table")?.focus();
   } else if (target.id === "sales-date-input" && target.value) {
     ui.salesDateKey = target.value;
+    ui.salesPage = 1;
     render();
   } else if (target.id === "sales-month-input" && target.value) {
     ui.salesMonthKey = target.value;
+    ui.salesPage = 1;
     render();
   }
 }
 
 function handleImageError(event) {
   const img = event.target;
-  if (img && img.tagName === "IMG" && img.closest(".photo-custom")) {
+  if (img && img.tagName === "IMG" && img.closest?.(".photo-custom")) {
     img.closest(".photo-custom").classList.add("is-broken");
   }
 }
 
-function handleStorageSync(event) {
-  if (event.key !== stateKey) return;
-  const nextState = readState();
+function handleExternalStateSync(nextState) {
+  const state = nextState || reloadStateFromStorage();
   render();
   if (!dialog.open) return;
 
@@ -237,17 +398,17 @@ function handleStorageSync(event) {
     dialog.close();
     showToast(t("toastStorageTableUpdated"));
   } else if (dialog.querySelector(".cart-list") || dialog.querySelector('[data-action="submit-order"]')) {
-    const chosen = getCart(nextState);
+    const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
       ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
         lineId, itemId: id, qty, takeaway, size, noodle, options, note
       }));
       persistCart();
-      cartModal(nextState);
+      cartModal(state);
       showToast(t("toastStorageCartUnavailable"));
     }
   } else if (customerTable && dialog.querySelector(".customer-order-list")) {
-    myOrders(nextState);
+    myOrders(state);
   }
 }
 
@@ -256,12 +417,18 @@ function handleStorageSync(event) {
 dialog.addEventListener("close", () => { ui.uploadInProgress = false; });
 dialog.addEventListener("click", handleDialogBackdropClick);
 document.addEventListener("click", handleClick);
-document.addEventListener("submit", handleMenuFormSubmit);
+document.addEventListener("submit", handleFormSubmit);
 document.addEventListener("keydown", handleKeydown);
 document.addEventListener("input", handleInput);
 document.addEventListener("change", handleChange);
 document.addEventListener("error", handleImageError, true);
-window.addEventListener("storage", handleStorageSync);
+DataStore.subscribe(handleExternalStateSync);
+window.addEventListener("online", () => {
+  if (!customerTable && !invalidTable) flushSheetQueue();
+});
 
 syncDocumentLang();
 render();
+if (!customerTable && !invalidTable && isStaffUnlocked()) {
+  Promise.resolve().then(() => flushSheetQueue());
+}

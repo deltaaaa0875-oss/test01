@@ -4,7 +4,28 @@
 // ============================================================================
 
 const stateKey = "krua-na-soi-v1";
+const corruptBackupKey = "krua-na-soi-corrupt-backup";
 const cloudinaryConfigKey = "krua-na-soi-cloudinary";
+const sheetsConfigKey = "krua-na-soi-sheets-config";
+const sheetsQueueKey = "krua-na-soi-sheet-queue";
+const staffPinHashKey = "krua-na-soi-staff-pin-hash";
+const staffSessionKey = "krua-na-soi-staff-unlocked";
+const staffCartSessionKey = "krua-na-soi-staff-cart";
+const lastCustomerTableKey = "krua-na-soi-last-table";
+const syncChannelName = "krua-na-soi-sync";
+
+const SCHEMA_VERSION = 2;
+const DEFAULT_TABLE_COUNT = 8;
+const MIN_TABLE_COUNT = 1;
+const MAX_TABLE_COUNT = 50;
+const SALES_PAGE_SIZE = 25;
+const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
+const STORAGE_WARN_RATIO = 0.75;
+const PIN_SALT = "krua-na-soi-pin-v1:";
+// SHA-256 of PIN_SALT + "1234". Change the PIN in Settings, then paste the new hash here before deploying.
+const STAFF_DEFAULT_PIN_HASH = "320a9a5da88aaa3662d7bb02de0a55c1a7956446fc42d422e80e39c2f28a8960";
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 30 * 1000;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_MIMES = new Set([
@@ -15,11 +36,12 @@ const ALLOWED_IMAGE_MIMES = new Set([
   "image/gif"
 ]);
 
-// Optional: fill in your Cloudinary credentials below for pre-configured production deployment
+// Credentials are intentionally empty: configure them in Settings (or fill in for a pre-configured deployment).
 const CLOUDINARY_DEFAULTS = {
-  cloudName: "we9vphln",
-  uploadPreset: "menu_unsigned",
-  folder: "menu-items"
+  cloudName: "",
+  uploadPreset: "",
+  folder: "menu-items",
+  signedEndpoint: ""
 };
 
 const categories = ["จานหลัก", "ของทานเล่น", "เครื่องดื่ม", "ของหวาน"];
@@ -59,12 +81,26 @@ const sections = {
   sales: ["ประวัติการขาย", "receipt"]
 };
 
-const tableIds = Array.from({ length: 8 }, (_, index) => String(index + 1).padStart(2, "0"));
+function clampTableCount(n) {
+  const num = Math.floor(Number(n));
+  if (!Number.isFinite(num)) return DEFAULT_TABLE_COUNT;
+  return Math.min(MAX_TABLE_COUNT, Math.max(MIN_TABLE_COUNT, num));
+}
+function buildTableIds(count = DEFAULT_TABLE_COUNT) {
+  return Array.from({ length: clampTableCount(count) }, (_, i) => String(i + 1).padStart(2, "0"));
+}
+function getTableIds(state) {
+  return buildTableIds(state?.settings?.tableCount ?? DEFAULT_TABLE_COUNT);
+}
+// Kept in sync with the loaded state by syncCustomerTableContext().
+let tableIds = buildTableIds(DEFAULT_TABLE_COUNT);
 
-const supportsSize = item => item.category === "จานหลัก";
-const supportsNoodle = item => /ก๋วยเตี๋ยว|เตี๋ยว|บะหมี่|เส้น|noodle|vermicelli|面|麵|粉/i.test(
-  [item.name, item.i18n?.th?.name, item.i18n?.en?.name, item.i18n?.zh?.name].filter(Boolean).join(" ")
+const inferDefaultHasSize = item => item?.category === "จานหลัก";
+const inferDefaultHasNoodle = item => /ก๋วยเตี๋ยว|เตี๋ยว|บะหมี่|เส้น|noodle|vermicelli|面|麵|粉/i.test(
+  [item?.name, item?.i18n?.th?.name, item?.i18n?.en?.name, item?.i18n?.zh?.name].filter(Boolean).join(" ")
 );
+const supportsSize = item => typeof item?.hasSize === "boolean" ? item.hasSize : inferDefaultHasSize(item);
+const supportsNoodle = item => typeof item?.hasNoodle === "boolean" ? item.hasNoodle : inferDefaultHasNoodle(item);
 
 const icons = {
   logo: '<path d="M3 13h18a9 9 0 0 1-18 0Zm3 8h12M8 9c-3-3 3-4 0-7m5 7c-3-3 3-4 0-7m5 7c-3-3 3-4 0-7"/>',
@@ -90,5 +126,10 @@ const icons = {
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/>',
-  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>'
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  sync: '<path d="M21 12a9 9 0 0 0-15.36-6.36L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.36 6.36L21 16"/><path d="M16 16h5v5"/>',
+  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>'
 };

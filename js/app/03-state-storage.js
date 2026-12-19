@@ -1,0 +1,626 @@
+// ============================================================================
+// 3. SEED DATA, DATASTORE & PERSISTENCE
+// ข้อมูลเริ่มต้น, DataStore (cache/migration/archive/backup) และตะกร้า/PIN
+// ============================================================================
+
+const seedMenu = [
+  { id: "m1", name: "ก๋วยเตี๋ยวเรือหมู", category: "จานหลัก", price: 65, description: "น้ำซุปเข้มข้น หอมเครื่องเทศ เสิร์ฟพร้อมลูกชิ้นหมู", image: 0, available: true, hasSize: true, hasNoodle: true },
+  { id: "m2", name: "ข้าวกะเพราหมูไข่ดาว", category: "จานหลัก", price: 85, description: "กะเพราหมูผัดพริกหอม ๆ กับไข่ดาวกรอบ", image: 1, available: true, hasSize: true, hasNoodle: false },
+  { id: "m3", name: "เกี๊ยวหมูทอด", category: "ของทานเล่น", price: 55, description: "เกี๊ยวไส้หมูกรอบ เสิร์ฟคู่กับน้ำจิ้มหวาน", image: 2, available: true, hasSize: false, hasNoodle: false },
+  { id: "m4", name: "ชาไทยเย็น", category: "เครื่องดื่ม", price: 45, description: "ชาไทยหอมเข้ม ชงกับนมสด", image: 3, available: true, hasSize: false, hasNoodle: false },
+  { id: "m5", name: "ไอศกรีมกะทิ", category: "ของหวาน", price: 49, description: "ไอศกรีมกะทิกลิ่นหอม รสหวานกำลังดี", image: 4, available: true, hasSize: false, hasNoodle: false },
+  { id: "m6", name: "ก๋วยเตี๋ยวต้มยำ", category: "จานหลัก", price: 75, description: "ต้มยำรสจัดจ้าน หอมมะนาวและถั่วคั่ว", image: 5, available: true, hasSize: true, hasNoodle: true }
+];
+
+function defaultArchivedSummary() {
+  return {
+    orderCount: 0,
+    voidOrderCount: 0,
+    dishCount: 0,
+    totalRevenue: 0,
+    cashRevenue: 0,
+    qrRevenue: 0,
+    lastArchivedAt: null
+  };
+}
+
+function initialState() {
+  const item = (i, qty, extra = {}) => ({
+    name: seedMenu[i].name,
+    price: seedMenu[i].price,
+    image: seedMenu[i].image,
+    qty,
+    takeaway: false,
+    options: [],
+    note: "",
+    ...extra
+  });
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    settings: { tableCount: DEFAULT_TABLE_COUNT },
+    menu: structuredClone(seedMenu),
+    orders: [
+      {
+        id: 1,
+        table: "01",
+        status: "new",
+        items: [
+          item(0, 2, { size: "special", noodle: "sen-lek", price: 80, note: "ไม่เผ็ด ไม่ใส่ผัก" }),
+          item(2, 1, { takeaway: true }),
+          item(3, 2, { takeaway: true, note: "หวานน้อย" })
+        ],
+        createdAt: Date.now() - 120000
+      },
+      {
+        id: 2,
+        table: "02",
+        status: "cooking",
+        items: [
+          item(1, 2, { size: "special", price: 100, note: "เผ็ดมาก" })
+        ],
+        createdAt: Date.now() - 480000
+      },
+      {
+        id: 3,
+        table: "04",
+        status: "served",
+        items: [
+          item(5, 2, { size: "regular", noodle: "bamee", takeaway: true, note: "แยกน้ำ ไม่ถั่วงอก" }),
+          item(3, 1)
+        ],
+        createdAt: Date.now() - 1260000
+      },
+      {
+        id: 4,
+        table: "07",
+        status: "cooking",
+        items: [
+          item(0, 1, { size: "jumbo", noodle: "sen-mee", price: 95 }),
+          item(1, 1, { size: "regular", takeaway: true, note: "ไม่เผ็ด" })
+        ],
+        createdAt: Date.now() - 360000
+      }
+    ],
+    archivedSummary: defaultArchivedSummary(),
+    nextId: 5
+  };
+}
+
+// --- Schema v2 Validation & Migration ---
+
+function safeMoneyRound(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+function validateAndMigrateState(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return initialState();
+  }
+
+  const rawMenu = Array.isArray(raw.menu) ? raw.menu : structuredClone(seedMenu);
+  const menu = rawMenu
+    .filter(entry => entry && typeof entry === "object")
+    .map((entry, idx) => {
+      const parsedPrice = safeMoneyRound(entry.price);
+      const price = parsedPrice > 0 ? parsedPrice : 1;
+      const category = categories.includes(entry.category) ? entry.category : categories[0];
+      const base = {
+        ...entry,
+        id: String(entry.id || `m-migrated-${idx + 1}`),
+        name: String(entry.name || "").trim() || `Menu ${idx + 1}`,
+        category,
+        price,
+        description: String(entry.description || ""),
+        available: entry.available !== false
+      };
+      base.hasSize = typeof entry.hasSize === "boolean" ? entry.hasSize : inferDefaultHasSize(base);
+      base.hasNoodle = typeof entry.hasNoodle === "boolean" ? entry.hasNoodle : inferDefaultHasNoodle(base);
+      return base;
+    });
+
+  const validStatuses = new Set(["new", "cooking", "served", "paid", "void"]);
+  const rawOrders = Array.isArray(raw.orders) ? raw.orders : [];
+  let maxOrderId = 0;
+  let maxOrderTableNum = DEFAULT_TABLE_COUNT;
+
+  const orders = rawOrders
+    .filter(order => order && typeof order === "object")
+    .map((order, idx) => {
+      const id = Number.isInteger(order.id) && order.id > 0 ? order.id : idx + 1;
+      if (id > maxOrderId) maxOrderId = id;
+      const rawTable = String(order.table || "01").trim();
+      const table = /^\d{1,2}$/.test(rawTable) ? rawTable.padStart(2, "0") : rawTable;
+      const tNum = Number(table);
+      if (Number.isInteger(tNum) && tNum > maxOrderTableNum && tNum <= MAX_TABLE_COUNT) {
+        maxOrderTableNum = tNum;
+      }
+      const status = validStatuses.has(order.status) ? order.status : "new";
+      const items = (Array.isArray(order.items) ? order.items : [])
+        .filter(item => item && typeof item === "object")
+        .map(item => ({
+          ...item,
+          name: String(item.name || ""),
+          price: Math.max(0, safeMoneyRound(item.price)),
+          qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
+          takeaway: Boolean(item.takeaway),
+          options: Array.isArray(item.options) ? item.options : [],
+          note: String(item.note || "")
+        }));
+      return {
+        ...order,
+        id,
+        table,
+        status,
+        items,
+        createdAt: Number(order.createdAt) || Date.now()
+      };
+    });
+
+  const requestedCount = clampTableCount(raw.settings?.tableCount ?? DEFAULT_TABLE_COUNT);
+  const tableCount = clampTableCount(Math.max(requestedCount, maxOrderTableNum));
+
+  const rawArchived = raw.archivedSummary && typeof raw.archivedSummary === "object"
+    ? raw.archivedSummary
+    : {};
+  const archivedSummary = {
+    orderCount: Math.max(0, Math.floor(Number(rawArchived.orderCount) || 0)),
+    voidOrderCount: Math.max(0, Math.floor(Number(rawArchived.voidOrderCount) || 0)),
+    dishCount: Math.max(0, Math.floor(Number(rawArchived.dishCount) || 0)),
+    totalRevenue: Math.max(0, safeMoneyRound(rawArchived.totalRevenue)),
+    cashRevenue: Math.max(0, safeMoneyRound(rawArchived.cashRevenue)),
+    qrRevenue: Math.max(0, safeMoneyRound(rawArchived.qrRevenue)),
+    lastArchivedAt: Number(rawArchived.lastArchivedAt) || null
+  };
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    settings: { tableCount },
+    menu,
+    orders,
+    archivedSummary,
+    nextId: Math.max(Math.floor(Number(raw.nextId) || 1), maxOrderId + 1)
+  };
+}
+
+// --- Pluggable DataStore + O(1) Memory Cache + BroadcastChannel ---
+
+const syncChannel = typeof BroadcastChannel === "function"
+  ? new BroadcastChannel(syncChannelName)
+  : null;
+
+const LocalStorageAdapter = {
+  name: "localStorage",
+  load() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(stateKey);
+    } catch {
+      return initialState();
+    }
+    if (!saved) return initialState();
+    try {
+      return validateAndMigrateState(JSON.parse(saved));
+    } catch {
+      try { localStorage.setItem(corruptBackupKey, saved); } catch { /* Ignore backup failure. */ }
+      return initialState();
+    }
+  },
+  save(next) {
+    try {
+      localStorage.setItem(stateKey, JSON.stringify(next));
+      try { syncChannel?.postMessage({ type: "state-updated", ts: Date.now() }); } catch { /* Ignore channel errors. */ }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  subscribe(listener) {
+    const onStorage = event => {
+      if (event.key === stateKey) listener();
+    };
+    const onMessage = event => {
+      if (event?.data?.type === "state-updated") listener();
+    };
+    window.addEventListener("storage", onStorage);
+    syncChannel?.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      syncChannel?.removeEventListener("message", onMessage);
+    };
+  }
+};
+
+const DataStore = (() => {
+  let adapter = LocalStorageAdapter;
+  let cachedState = null;
+  let isLoaded = false;
+  let unsubscribeAdapter = null;
+  const listeners = new Set();
+
+  function bindAdapterSubscription() {
+    if (typeof unsubscribeAdapter === "function") {
+      unsubscribeAdapter();
+      unsubscribeAdapter = null;
+    }
+    if (typeof adapter.subscribe === "function") {
+      unsubscribeAdapter = adapter.subscribe(() => {
+        const next = reload();
+        listeners.forEach(fn => {
+          try { fn(next); } catch { /* Isolate subscriber errors. */ }
+        });
+      });
+    }
+  }
+
+  function read() {
+    if (!isLoaded || !cachedState) {
+      cachedState = validateAndMigrateState(adapter.load());
+      isLoaded = true;
+      syncCustomerTableContext(cachedState);
+    }
+    return cachedState;
+  }
+
+  function reload() {
+    cachedState = validateAndMigrateState(adapter.load());
+    isLoaded = true;
+    syncCustomerTableContext(cachedState);
+    return cachedState;
+  }
+
+  function save(next) {
+    const normalized = next && next.schemaVersion === SCHEMA_VERSION
+      ? next
+      : validateAndMigrateState(next);
+    cachedState = normalized;
+    isLoaded = true;
+    syncCustomerTableContext(normalized);
+    return Boolean(adapter.save(normalized));
+  }
+
+  function useAdapter(customAdapter) {
+    if (!customAdapter || typeof customAdapter.load !== "function" || typeof customAdapter.save !== "function") {
+      throw new Error("DataStore adapter must implement load() and save().");
+    }
+    adapter = customAdapter;
+    isLoaded = false;
+    cachedState = null;
+    bindAdapterSubscription();
+    const state = reload();
+    if (typeof render === "function") render();
+    return state;
+  }
+
+  function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  bindAdapterSubscription();
+
+  return {
+    read,
+    reload,
+    save,
+    useAdapter,
+    getAdapter: () => adapter,
+    subscribe
+  };
+})();
+
+function readState() {
+  return DataStore.read();
+}
+
+function reloadStateFromStorage() {
+  return DataStore.reload();
+}
+
+function saveState(next) {
+  return DataStore.save(next);
+}
+
+let storageAvailable = saveState(readState());
+
+// --- Storage Quota, Archive, Backup JSON & CSV Export ---
+
+function getStorageUsageInfo() {
+  let usedBytes = 0;
+  try {
+    const keys = [stateKey, sheetsQueueKey, cloudinaryConfigKey, sheetsConfigKey, staffPinHashKey];
+    for (const key of keys) {
+      const val = localStorage.getItem(key);
+      if (val) usedBytes += new TextEncoder().encode(val).length;
+    }
+  } catch { /* Ignore storage errors. */ }
+  const ratio = Math.min(1, usedBytes / STORAGE_QUOTA_BYTES);
+  return {
+    usedBytes,
+    usedKb: Math.max(1, Math.round(usedBytes / 1024)),
+    limitKb: Math.round(STORAGE_QUOTA_BYTES / 1024),
+    limitBytes: STORAGE_QUOTA_BYTES,
+    ratio,
+    percent: Math.round(ratio * 100),
+    isWarning: ratio >= STORAGE_WARN_RATIO
+  };
+}
+
+function archiveOldOrders(state, olderThanDays = 30) {
+  const days = Math.max(0, Number(olderThanDays) || 0);
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const kept = [];
+  const archived = [];
+
+  for (const order of state.orders) {
+    const isClosed = order.status === "paid" || order.status === "void";
+    const closedAt = order.paidAt || order.voidedAt || order.createdAt || 0;
+    if (isClosed && closedAt < cutoff) {
+      archived.push(order);
+    } else {
+      kept.push(order);
+    }
+  }
+
+  if (!archived.length) {
+    return { archivedOrders: [], count: 0 };
+  }
+
+  if (!state.archivedSummary) state.archivedSummary = defaultArchivedSummary();
+
+  for (const order of archived) {
+    if (order.status === "void") {
+      state.archivedSummary.voidOrderCount += 1;
+      continue;
+    }
+    const orderTotal = safeMoneyRound(
+      order.items.reduce((sum, item) => sum + (item.voided ? 0 : item.price * item.qty), 0)
+    );
+    const dishes = order.items.reduce((sum, item) => sum + (item.voided ? 0 : item.qty), 0);
+    state.archivedSummary.orderCount += 1;
+    state.archivedSummary.dishCount += dishes;
+    state.archivedSummary.totalRevenue = safeMoneyRound(state.archivedSummary.totalRevenue + orderTotal);
+    if (order.paymentMethod === "qr") {
+      state.archivedSummary.qrRevenue = safeMoneyRound(state.archivedSummary.qrRevenue + orderTotal);
+    } else {
+      state.archivedSummary.cashRevenue = safeMoneyRound(state.archivedSummary.cashRevenue + orderTotal);
+    }
+  }
+
+  state.archivedSummary.lastArchivedAt = Date.now();
+  state.orders = kept;
+  return { archivedOrders: archived, count: archived.length };
+}
+
+function serializeBackupJson(state) {
+  return JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    app: "krua-na-soi-pos",
+    schemaVersion: SCHEMA_VERSION,
+    state
+  }, null, 2);
+}
+
+function parseAndValidateBackupJson(rawText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawText || ""));
+  } catch {
+    throw new Error(t("importErrInvalidJson"));
+  }
+  const candidate = parsed && typeof parsed === "object" && parsed.state ? parsed.state : parsed;
+  if (!candidate || typeof candidate !== "object" || !Array.isArray(candidate.menu) || !Array.isArray(candidate.orders)) {
+    throw new Error(t("importErrInvalidSchema"));
+  }
+  return validateAndMigrateState(candidate);
+}
+
+function csvCell(val) {
+  const str = String(val ?? "");
+  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+function buildSalesCsv(orders) {
+  const headers = [
+    "OrderNo",
+    "Table",
+    "Status",
+    "PaymentMethod",
+    "CreatedAt",
+    "ClosedAt",
+    "DishCount",
+    "NetTotalTHB",
+    "Items"
+  ];
+  const rows = [headers.map(csvCell).join(",")];
+  for (const order of orders) {
+    if (order.status !== "paid" && order.status !== "void") continue;
+    const isVoid = order.status === "void";
+    const net = isVoid ? 0 : safeMoneyRound(order.items.reduce((s, it) => s + (it.voided ? 0 : it.price * it.qty), 0));
+    const dishes = isVoid ? 0 : order.items.reduce((s, it) => s + (it.voided ? 0 : it.qty), 0);
+    const itemsSummary = order.items
+      .map(it => `${it.name} x${it.qty}${it.voided ? " [VOID]" : ""}`)
+      .join(" | ");
+    rows.push([
+      "#" + String(order.id).padStart(3, "0"),
+      order.table,
+      order.status,
+      isVoid ? "-" : (order.paymentMethod === "qr" ? "qr" : "cash"),
+      new Date(order.createdAt).toISOString(),
+      new Date(order.paidAt || order.voidedAt || order.createdAt).toISOString(),
+      dishes,
+      net.toFixed(2),
+      itemsSummary
+    ].map(csvCell).join(","));
+  }
+  return "\uFEFF" + rows.join("\r\n");
+}
+
+function downloadTextFile(filename, content, mimeType = "application/json;charset=utf-8") {
+  if (typeof Blob !== "function" || typeof URL?.createObjectURL !== "function") return false;
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+// --- Upload Config Persistence ---
+
+function readCloudinaryConfig() {
+  let saved = {};
+  try {
+    const raw = localStorage.getItem(cloudinaryConfigKey);
+    if (raw) saved = JSON.parse(raw) || {};
+  } catch { /* Ignore storage errors. */ }
+  return {
+    cloudName: String(saved.cloudName || CLOUDINARY_DEFAULTS.cloudName || "").trim(),
+    uploadPreset: String(saved.uploadPreset || CLOUDINARY_DEFAULTS.uploadPreset || "").trim(),
+    folder: String(saved.folder ?? CLOUDINARY_DEFAULTS.folder ?? "menu-items").trim(),
+    signedEndpoint: String(saved.signedEndpoint || CLOUDINARY_DEFAULTS.signedEndpoint || "").trim()
+  };
+}
+
+function saveCloudinaryConfig(next) {
+  const clean = {
+    cloudName: String(next.cloudName || "").trim(),
+    uploadPreset: String(next.uploadPreset || "").trim(),
+    folder: String(next.folder || "").trim(),
+    signedEndpoint: String(next.signedEndpoint || "").trim()
+  };
+  try {
+    localStorage.setItem(cloudinaryConfigKey, JSON.stringify(clean));
+  } catch { /* Ignore storage errors. */ }
+  return clean;
+}
+
+function isCloudinaryConfigured(cfg = readCloudinaryConfig()) {
+  return Boolean(cfg.signedEndpoint || (cfg.cloudName && cfg.uploadPreset));
+}
+
+// --- Customer & Staff Cart Persistence ---
+
+function normalizeCartLines(parsed) {
+  if (!Array.isArray(parsed)) return { lines: [], nextCounter: 1 };
+  const maxId = parsed.reduce(
+    (max, line) => Math.max(max, Number(String(line.lineId).replace(/\D/g, "")) || 0),
+    0
+  );
+  const lines = parsed.map(line => ({
+    lineId: line.lineId,
+    itemId: line.itemId,
+    qty: Math.max(1, Number(line.qty) || 1),
+    takeaway: Boolean(line.takeaway),
+    size: line.size || null,
+    noodle: line.noodle || null,
+    options: Array.isArray(line.options) ? line.options : [],
+    note: line.note || ""
+  }));
+  return { lines, nextCounter: maxId + 1 };
+}
+
+function readCart() {
+  if (!cartStorageKey) return { lines: [], nextCounter: 1 };
+  try {
+    const saved = localStorage.getItem(cartStorageKey);
+    if (saved) return normalizeCartLines(JSON.parse(saved));
+  } catch { /* Ignore storage errors. */ }
+  return { lines: [], nextCounter: 1 };
+}
+
+function persistCart() {
+  if (!cartStorageKey) return;
+  try {
+    if (ui.cart.length) localStorage.setItem(cartStorageKey, JSON.stringify(ui.cart));
+    else localStorage.removeItem(cartStorageKey);
+  } catch { /* Ignore storage errors. */ }
+}
+
+function readStaffCart() {
+  try {
+    const saved = sessionStorage.getItem(staffCartSessionKey);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const normalized = normalizeCartLines(parsed.lines);
+        const table = typeof parsed.table === "string" && tableIds.includes(parsed.table)
+          ? parsed.table
+          : tableIds[0];
+        return { table, ...normalized };
+      }
+      if (Array.isArray(parsed)) {
+        return { table: tableIds[0], ...normalizeCartLines(parsed) };
+      }
+    }
+  } catch { /* Ignore storage errors. */ }
+  return { table: tableIds[0] || "01", lines: [], nextCounter: 1 };
+}
+
+function persistStaffCart() {
+  try {
+    if (ui.staffCart.length) {
+      sessionStorage.setItem(staffCartSessionKey, JSON.stringify({
+        table: ui.staffOrderTable,
+        lines: ui.staffCart
+      }));
+    } else {
+      sessionStorage.removeItem(staffCartSessionKey);
+    }
+  } catch { /* Ignore storage errors. */ }
+}
+
+// --- Staff PIN Security ---
+
+function getActivePinHash() {
+  try {
+    const saved = localStorage.getItem(staffPinHashKey);
+    if (saved && /^[a-f0-9]{64}$/i.test(saved.trim())) return saved.trim().toLowerCase();
+  } catch { /* Ignore storage errors. */ }
+  return STAFF_DEFAULT_PIN_HASH;
+}
+
+function isUsingDefaultPin() {
+  return getActivePinHash() === STAFF_DEFAULT_PIN_HASH;
+}
+
+function readStaffSessionUnlocked() {
+  try {
+    return sessionStorage.getItem(staffSessionKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function isStaffUnlocked() {
+  if (customerTable || invalidTable) return false;
+  return Boolean(ui.staffUnlocked);
+}
+
+function setStaffUnlocked(unlocked) {
+  ui.staffUnlocked = Boolean(unlocked);
+  try {
+    if (ui.staffUnlocked) sessionStorage.setItem(staffSessionKey, "1");
+    else sessionStorage.removeItem(staffSessionKey);
+  } catch { /* Ignore storage errors. */ }
+}
+
+function verifyStaffPin(pin) {
+  return hashPin(pin) === getActivePinHash();
+}
+
+function updateStaffPin(newPin) {
+  const clean = String(newPin || "").trim();
+  if (!/^\d{4,8}$/.test(clean)) return null;
+  const hashed = hashPin(clean);
+  try {
+    localStorage.setItem(staffPinHashKey, hashed);
+  } catch { /* Ignore storage errors. */ }
+  return hashed;
+}

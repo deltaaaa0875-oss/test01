@@ -1,37 +1,91 @@
 # เตี๋ยวเรือโกบอยด์ · สาขา 13 สันทราย
 
-## ไฟล์
+ระบบ POS หน้าร้านและหน้าสั่งอาหารผ่าน QR Code แบบ Modular Frontend ที่พร้อมใช้งานทันทีแบบ Static Web (รองรับ GitHub Pages และ `file://`), ซิงก์บิลที่ปิดแล้วขึ้น **Google Sheets** อัตโนมัติแบบ Offline-First และวางชั้น **DataStore Adapter** สำหรับต่อฐานข้อมูลจริงอย่าง **Supabase** หรือ **REST API** ในอนาคตโดยไม่ต้องแก้หน้าจอ
 
-| ไฟล์ | หน้าที่ |
+---
+
+## โครงสร้างไฟล์
+
+| ไฟล์ / โฟลเดอร์ | หน้าที่ |
 |---|---|
-| `index.html` | จุดเปิดหน้าเว็บสำหรับเคาน์เตอร์และลูกค้า |
-| `styles.css` | รูปแบบหน้าจอและการจัดวางสำหรับจอเล็ก |
-| `i18n.js` | ระบบสลับภาษาและข้อความแปล (ไทย / อังกฤษ / จีน) |
-| `app.js` | หน้าจอ ข้อมูลตัวอย่าง การอัปโหลดรูปขึ้น Cloudinary และขั้นตอนการสั่งอาหาร |
-| `qr.js` | ตัวสร้าง QR สำหรับลิงก์สั่งอาหารและข้อความชำระเงินจำลอง |
-| `food.jpg` | ภาพอาหารตัวอย่างแบบบีบอัดที่หน้าเว็บใช้ (ต้นฉบับเก็บไว้ที่ `food.png`) |
+| `index.html` | จุดเข้าหน้าเว็บสำหรับทั้งหน้าเคาน์เตอร์พนักงานและหน้าลูกค้า (`?table=XX`) |
+| `styles.css` | สไตล์หน้าจอ รองรับเดสก์ท็อป แท็บเล็ต และมือถือ |
+| `i18n.js` | ระบบสลับภาษาและข้อความแปลครบ 3 ภาษา (ไทย / English / 中文) |
+| `qr.js` | ตัวสร้าง QR Code สำหรับลิงก์สั่งอาหารประจำโต๊ะ |
+| `js/app/01-config.js` | ค่าคงที่, `SCHEMA_VERSION = 2`, PIN Hash เริ่มต้น, ตัวจัดการจำนวนโต๊ะ (1–50 โต๊ะ) และไอคอน SVG |
+| `js/app/02-dom-context.js` | อ้างอิง DOM หลักและการอ่าน `?table=` ตามจำนวนโต๊ะที่ร้านตั้งค่า |
+| `js/app/03-state-storage.js` | `DataStore` Adapter (`LocalStorageAdapter` + `BroadcastChannel`), O(1) Memory Cache, Schema Migration v1→v2, Archive/Backup JSON/CSV และระบบ PIN |
+| `js/app/04-ui-state.js` | สถานะหน้าจอชั่วคราวทั้งหมด (`ui`) |
+| `js/app/05-helpers.js` | `escapeHtml()`, `roundMoney()`, `sha256HexSync()` / `hashPin()`, ตัวจัดรูปแบบวันที่และคำนวณยอด |
+| `js/app/06-images.js` | ย่อรูปฝั่งเบราว์เซอร์และอัปโหลดผ่าน Cloudinary Unsigned Preset หรือ Signed Upload API |
+| `js/app/07-sheets-sync.js` | ระบบซิงก์บิลขึ้น Google Sheets Webhook พร้อม Offline Retry Queue |
+| `js/app/08-components-toast.js` | คอมโพเนนต์กลาง, แบดจ์สถานะซิงก์ และ Toast/Undo |
+| `js/app/09-staff-views.js` | หน้าล็อกรหัส PIN พนักงาน, เคาน์เตอร์, รายละเอียดโต๊ะ, สั่งอาหารพนักงาน, จัดการเมนู และประวัติการขายพร้อม Pagination |
+| `js/app/10-customer-views.js` | หน้าสั่งอาหารฝั่งลูกค้า |
+| `js/app/11-modals.js` | หน้าต่างป๊อปอัปทั้งหมด รวมถึงหน้า **ตั้งค่าระบบ (5 หมวด)** และตัวเลือก `hasSize`/`hasNoodle` รายเมนู |
+| `js/app/12-actions.js` | Action Handlers แยกตามหมวดงานพร้อมด่านตรวจสิทธิ์เมื่อหน้าจอล็อกอยู่ |
+| `js/app/13-bootstrap.js` | `render()` หลัก, จัดการฟอร์ม/คีย์บอร์ด และการซิงก์ข้ามแท็บ/ออนไลน์ |
+| `docs/google-apps-script.gs` | โค้ด Google Apps Script พร้อมนำไป Deploy เป็น Web App รับข้อมูลเข้า Google Sheets |
+| `food.jpg` | ภาพอาหารตัวอย่างแบบสไปรต์ |
 
-## การตั้งค่าอัปโหลดรูปเมนูผ่าน Cloudinary (ไม่ต้องมีเซิร์ฟเวอร์)
+---
 
-ระบบรองรับการอัปโหลดรูปตรงจากเบราว์เซอร์ไปยัง **Cloudinary** แบบ Unsigned Upload Preset พร้อมย่อรูปฝั่ง Client และแปลงเป็น WebP/AVIF อัตโนมัติผ่าน CDN (`f_auto,q_auto,c_fill,g_auto,w_720,h_480`) โดยเก็บเฉพาะ URL สั้น ๆ ในข้อมูลเมนู
+## การตั้งค่ารหัส PIN พนักงาน
 
-1. สมัคร/เข้าสู่ระบบ [Cloudinary](https://cloudinary.com/) และจดค่า **Cloud Name**
-2. ไปที่ **Settings → Upload → Upload presets → Add upload preset** แล้วเลือก Signing Mode เป็น **Unsigned** (เช่นตั้งชื่อ `menu_unsigned`)
-3. ระบุค่าได้ 2 วิธี:
-   - **ผ่านหน้าเว็บ:** เปิดหน้า **จัดการเมนู → เพิ่ม/แก้ไขเมนู → ตั้งค่า Cloudinary (Unsigned Upload)** กรอก Cloud Name และ Unsigned Upload Preset แล้วกดบันทึก
-   - **ฝังค่าเริ่มต้นในโค้ด (สำหรับใช้งานจริงหลายเครื่อง):** กรอกค่าลงใน `CLOUDINARY_DEFAULTS` ใน [app.js](app.js)
+- **รหัส PIN เริ่มต้น:** `1234` (เก็บในโค้ดเฉพาะค่า SHA-256 Hash ที่ `STAFF_DEFAULT_PIN_HASH` ใน `js/app/01-config.js`)
+- หน้าลูกค้า (`?table=01` ฯลฯ) สามารถเข้าสั่งอาหารได้ทันทีโดยไม่ติด PIN แต่หากลบ `?table=` ออกเพื่อเข้าหน้าเคาน์เตอร์ ระบบจะกั้นด้วยหน้าล็อก PIN เสมอ (ล็อกชั่วคราว 30 วินาทีเมื่อกดผิดครบ 5 ครั้ง)
+- **วิธีเปลี่ยนรหัส PIN:** เข้าหน้าเคาน์เตอร์ → กด **ตั้งค่าระบบ → รหัส PIN** → เปลี่ยนรหัส 4–8 หลัก และกด **คัดลอก Hash** ไปวางแทนที่ `STAFF_DEFAULT_PIN_HASH` ใน `js/app/01-config.js` ก่อน Deploy ขึ้นโฮสต์จริง
 
-## จุดเชื่อมระบบหลังบ้าน
+---
 
-| ฟีเจอร์ | จุดเริ่มใน app.js | สิ่งที่ระบบหลังบ้านต้องรองรับ |
-|---|---|---|
-| จัดการเมนู | `readState()`, `saveState()`, `menu-form`, `availability` | จัดเก็บชื่อ หมวดหมู่ ราคา รายละเอียด และสถานะเปิดขายจากแหล่งข้อมูลเดียวกัน |
-| QR ประจำโต๊ะและส่งออเดอร์ | `tableLink()`, `submit-order` | ระบุโต๊ะจากลิงก์และบันทึกออเดอร์ให้เคาน์เตอร์เห็นจากอีกเครื่อง เก็บจำนวนและหมายเหตุแยกตามรายการ ราคาและสถานะเปิดขายควรอ้างอิงจากข้อมูลฝั่งเซิร์ฟเวอร์ |
-| รับออเดอร์ เสิร์ฟ และเลิกทำ | `advance`, `undo-status` | อัปเดตสถานะและคืนสถานะได้เมื่อรายการยังอยู่ในสถานะที่เพิ่งเปลี่ยน เดโมใช้ `statusRevision` ตรวจการแก้ไขซ้อน |
-| เช็กบิลและประวัติ | `payModal()`, `confirm-pay` | สร้างรายการชำระตามยอดของโต๊ะ ตรวจผลการชำระจากระบบที่เชื่อมต่อก่อนปิดบิล แล้วเก็บประวัติเพื่อเปิดดูย้อนหลัง |
-| สิทธิ์พนักงาน | ส่วนหน้าจอเคาน์เตอร์ใน `staffLayout()` | ให้ฝั่งเซิร์ฟเวอร์ตรวจสิทธิ์ก่อนอนุญาตให้แก้เมนู อัปเดตออเดอร์ หรือปิดบิล |
+## การเชื่อมต่อ Google Sheets อัตโนมัติ (Hybrid Offline-First)
 
-โครงสร้างออเดอร์ในเดโมใช้ `id`, `table`, `status`, `items`, `createdAt` พร้อม `paidAt` เมื่อปิดบิล สถานะเรียงจาก `new` → `cooking` → `served` → `paid` รายการอาหารที่บันทึกแล้วมี `name`, `price`, `qty` และ `note` เพื่อให้บิลเดิมยังแสดงชื่อและราคาที่ลูกค้าสั่ง แม้เมนูจะถูกแก้ไขภายหลัง
+ระบบจะปิดบิลบนเครื่องเคาน์เตอร์ทันทีโดยไม่หน่วง แล้วนำบิลเข้าคิวส่งขึ้น Google Sheets เบื้องหลังอัตโนมัติ (รองรับการส่งซ้ำเมื่อเน็ตหลุดและมี `syncKey` ป้องกันบิลซ้ำ)
 
-QR ชำระเงินในเดโมแสดงข้อความทดสอบเท่านั้น การกดยืนยันใช้สาธิตหน้าจอและประวัติการชำระ
+1. เปิด Google Sheet ที่ต้องการเก็บยอดขาย แล้วไปที่ **Extensions → Apps Script**
+2. วางโค้ดจากไฟล์ `docs/google-apps-script.gs` (หรือกดคัดลอกได้จากหน้า **ตั้งค่าระบบ → Google Sheets → คัดลอกโค้ด**)
+3. *(แนะนำ)* กำหนดค่า `SECRET_TOKEN` ใน Apps Script ให้ตรงกับในหน้าตั้งค่า POS
+4. กด **Deploy → New deployment → Web app** โดยเลือก:
+   - **Execute as:** Me
+   - **Who has access:** Anyone
+5. นำ Web App URL (`.../exec`) มาวางในหน้า **ตั้งค่าระบบ → Google Sheets** แล้วกด **ทดสอบเชื่อมต่อ** และ **บันทึกการตั้งค่า**
 
+ระบบจะสร้าง 2 ชีตให้อัตโนมัติคือ **`Orders`** (สรุปบิลรายใบ) และ **`OrderItems`** (รายละเอียดรายจานสำหรับทำ Pivot Table วิเคราะห์เมนูขายดี)
+
+---
+
+## การตั้งค่าอัปโหลดรูปอาหาร (Cloudinary หรือ Signed API)
+
+ค่า Credentials ถูกนำออกจากซอร์สโค้ดแล้ว สามารถตั้งค่าได้ 2 แบบที่ **ตั้งค่าระบบ → อัปโหลดรูป**:
+- **Cloudinary Unsigned Preset:** กรอก `Cloud Name`, `Unsigned Upload Preset` และ `Folder`
+- **Signed Upload API Endpoint (แนะนำสำหรับโปรดักชัน):** ระบุ URL ของ Backend / Edge Function ที่ลงนามอัปโหลดให้ ระบบจะส่งรูปผ่าน Endpoint นี้โดยอัตโนมัติ
+
+---
+
+## การขยายระบบเชื่อมต่อ Supabase / REST API ในอนาคต (`DataStore.useAdapter`)
+
+ทุกหน้าจออ่าน/เขียนข้อมูลผ่าน `DataStore` (`readState()` / `saveState()`) จึงสามารถเสียบ Adapter ภายนอกได้โดยไม่ต้องแก้ไขโค้ด UI:
+
+```js
+// ตัวอย่างการต่อ Supabase / Backend Adapter (วางในไฟล์เสริมแล้วโหลดหลัง 13-bootstrap.js)
+DataStore.useAdapter({
+  name: "supabase",
+  load() {
+    // คืนค่า state จากแคช/เซิร์ฟเวอร์ (ผ่าน validateAndMigrateState อัตโนมัติ)
+    return cachedRemoteState;
+  },
+  save(nextState) {
+    // ส่งอัปเดตไปยัง Supabase / REST API
+    syncRemoteAsync(nextState);
+    return true;
+  },
+  subscribe(onExternalUpdate) {
+    // ผูก Supabase Realtime channel แล้วเรียก onExternalUpdate() เมื่อมีออเดอร์ใหม่จากมือถือลูกค้า
+    const channel = supabase
+      .channel("pos-state")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => onExternalUpdate())
+      .subscribe();
+    return () => supabase.removeChannel(channel);
+  }
+});
+```

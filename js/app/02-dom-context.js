@@ -16,8 +16,32 @@ const rawTableParam = (params.get("table") ?? "").trim();
 const normalizedTableParam = /^\d{1,2}$/.test(rawTableParam)
   ? rawTableParam.padStart(2, "0")
   : rawTableParam;
-const customerTable = hasTableParam
+
+let customerTable = hasTableParam
   ? tableIds.find(id => id === normalizedTableParam)
   : undefined;
-const invalidTable = hasTableParam && !customerTable;
-const cartStorageKey = customerTable ? `krua-na-soi-cart-${customerTable}` : null;
+let invalidTable = hasTableParam && !customerTable;
+let cartStorageKey = customerTable ? `krua-na-soi-cart-${customerTable}` : null;
+
+function syncCustomerTableContext(state) {
+  tableIds = getTableIds(state);
+  customerTable = hasTableParam
+    ? tableIds.find(id => id === normalizedTableParam)
+    : undefined;
+  invalidTable = hasTableParam && !customerTable;
+  cartStorageKey = customerTable ? `krua-na-soi-cart-${customerTable}` : null;
+  if (customerTable) {
+    try { sessionStorage.setItem(lastCustomerTableKey, customerTable); } catch { /* Ignore storage errors. */ }
+  }
+}
+
+function getLastCustomerTable(state = null) {
+  try {
+    const saved = sessionStorage.getItem(lastCustomerTableKey);
+    if (!saved) return null;
+    const validIds = state ? getTableIds(state) : tableIds;
+    return validIds.includes(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,7 +1,17 @@
 // ============================================================================
-// 11. ACTION HANDLERS (GROUPED BY DOMAIN)
+// 12. ACTION HANDLERS (GROUPED BY DOMAIN)
 // ตัวจัดการปุ่ม [data-action] แยกตามหมวดงาน
 // ============================================================================
+
+const PUBLIC_LOCKED_ACTIONS = new Set([
+  "set-lang",
+  "pin-digit",
+  "pin-back",
+  "pin-clear",
+  "pin-submit",
+  "go-customer-table",
+  "dismiss-toast"
+]);
 
 // --- Shared draft helpers for staff & customer item selection ---
 
@@ -51,6 +61,7 @@ function adjustStaffCartLine(state, lineId, delta) {
     line.qty -= 1;
     if (line.qty <= 0) ui.staffCart = ui.staffCart.filter(entry => entry.lineId !== lineId);
   }
+  persistStaffCart();
   render();
   if (inDialog) {
     staffCartModal(state);
@@ -166,7 +177,7 @@ const actionHandlers = {
     } catch {
       modal(
         t("copyModalTitle", { table: value }),
-        `<label class="field">${t("copyModalLabel")}<input readonly id="copy-link" value="${escape(tableLink(value))}"></label>`,
+        `<label class="field">${t("copyModalLabel")}<input readonly id="copy-link" value="${escapeHtml(tableLink(value))}"></label>`,
         true
       );
       document.querySelector("#copy-link").select();
@@ -233,6 +244,7 @@ const actionHandlers = {
       newlyVoidedIdx,
       table: order.table
     });
+    enqueueOrderForSheetSync(order);
   },
   "ask-remove-item": ({ state, value }) => {
     const [orderIdStr, itemIdxStr] = String(value).split(":");
@@ -264,6 +276,7 @@ const actionHandlers = {
         newlyVoidedIdx: [itemIdx],
         table: order.table
       });
+      enqueueOrderForSheetSync(order);
     } else {
       saveAndRender(state, t("toastRemovedItem", { name: itemName(targetItem), no: orderNo(order.id) }), {
         type: "remove-item",
@@ -303,6 +316,8 @@ const actionHandlers = {
     dialog.close();
     ui.viewingTable = null;
     saveAndRender(state, t("toastPaidAndClosed", { method: tPayMethod(ui.selectedPayMethod).label, table }));
+    orders.forEach(order => enqueueOrderForSheetSync(order, { flush: false }));
+    Promise.resolve().then(() => flushSheetQueue());
   },
 
   // === Menu Management & Photo Upload ===
@@ -349,18 +364,20 @@ const actionHandlers = {
     resetUploadPreviewUI({ clearPreviewSrc: true, selectEmptyRadio: true });
   },
 
-  // === Sales History Filters & Period Navigation ===
+  // === Sales History Filters, Period Navigation & Pagination ===
   "sale-detail": ({ state, value }) => {
     const order = state.orders.find(entry => entry.id === Number(value) && (entry.status === "paid" || entry.status === "void"));
     if (order) saleDetailModal(order);
   },
   "sales-filter": ({ value }) => {
     ui.salesFilter = value;
+    ui.salesPage = 1;
     render();
   },
   "sales-period": ({ value }) => {
     ensureSalesDate();
     ui.salesPeriod = ["day", "week", "month", "all"].includes(value) ? value : "day";
+    ui.salesPage = 1;
     render();
   },
   "sales-step": ({ value }) => {
@@ -377,23 +394,32 @@ const actionHandlers = {
       const next = shiftMonthKey(ui.salesMonthKey, delta);
       if (next <= today.slice(0, 7)) ui.salesMonthKey = next;
     }
+    ui.salesPage = 1;
     render();
   },
   "sales-quick-date": ({ value }) => {
     ui.salesDateKey = value;
+    ui.salesPage = 1;
     render();
   },
   "sales-quick-month": ({ value }) => {
     ui.salesMonthKey = value;
+    ui.salesPage = 1;
     render();
+  },
+  "sales-page": ({ value }) => {
+    ui.salesPage = Math.max(1, Math.floor(Number(value) || 1));
+    render();
+    app.querySelector(".sales-panel")?.scrollIntoView?.({ block: "start" });
   },
 
   // === Staff Ordering ===
   "start-staff-order": ({ value }) => {
-    ui.staffOrderTable = value || ui.viewingTable || ui.selected || "01";
+    ui.staffOrderTable = value || ui.viewingTable || ui.selected || tableIds[0] || "01";
     ui.selected = ui.staffOrderTable;
     ui.staffOrderReturn = true;
     ui.page = "order";
+    persistStaffCart();
     render();
     window.scrollTo(0, 0);
   },
@@ -407,6 +433,7 @@ const actionHandlers = {
   "staff-select-table": ({ value }) => {
     ui.staffOrderTable = value;
     ui.selected = value;
+    persistStaffCart();
     render();
   },
   "staff-category": ({ value }) => {
@@ -415,6 +442,7 @@ const actionHandlers = {
   },
   "staff-clear-cart": () => {
     ui.staffCart = [];
+    persistStaffCart();
     render();
     showToast(t("toastClearedStaffCart"));
   },
@@ -425,11 +453,22 @@ const actionHandlers = {
   "staff-line-minus": ({ state, value }) => adjustStaffCartLine(state, value, -1),
   "staff-submit-order": ({ state }) => {
     const chosen = getStaffCart(state);
+    if (chosen.length !== ui.staffCart.length) {
+      ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, noodle, options, note
+      }));
+      persistStaffCart();
+      render();
+      if (dialog.open) staffCartModal(state);
+      showToast(t("toastSomeUnavailable"));
+      return;
+    }
     if (!chosen.length) return;
     const items = buildOrderItems(chosen);
     const id = state.nextId++;
     state.orders.push({ id, table: ui.staffOrderTable, status: "new", items, createdAt: Date.now() });
     ui.staffCart = [];
+    persistStaffCart();
     if (dialog.open) dialog.close();
     ui.selected = ui.staffOrderTable;
     ui.viewingTable = ui.staffOrderTable;
@@ -521,7 +560,8 @@ const actionHandlers = {
       else targetCart.push({ lineId: "l" + (ui.cartLineCounter++), ...normalized });
     }
 
-    if (!isStaffMode) persistCart();
+    if (isStaffMode) persistStaffCart();
+    else persistCart();
     ui.draftItem = null;
     render();
 
@@ -578,6 +618,191 @@ const actionHandlers = {
     dialog.close();
     saveAndRender(state);
     orderConfirmation(id, orderAmount, createdAt);
+  },
+
+  // === Staff PIN Gate ===
+  "pin-digit": ({ value }) => {
+    if (ui.pinLockoutUntil > Date.now()) {
+      render();
+      return;
+    }
+    if (ui.pinBuffer.length >= 8 || !/^\d$/.test(String(value))) return;
+    ui.pinBuffer += String(value);
+    ui.pinError = "";
+    render();
+  },
+  "pin-back": () => {
+    if (!ui.pinBuffer.length) return;
+    ui.pinBuffer = ui.pinBuffer.slice(0, -1);
+    ui.pinError = "";
+    render();
+  },
+  "pin-clear": () => {
+    ui.pinBuffer = "";
+    ui.pinError = "";
+    render();
+  },
+  "pin-submit": () => {
+    const now = Date.now();
+    if (ui.pinLockoutUntil > now) {
+      render();
+      return;
+    }
+    if (ui.pinBuffer.length < 4) return;
+    if (verifyStaffPin(ui.pinBuffer)) {
+      setStaffUnlocked(true);
+      ui.pinBuffer = "";
+      ui.pinError = "";
+      ui.pinAttempts = 0;
+      ui.pinLockoutUntil = 0;
+      render();
+      showToast(t("toastPinUnlocked"));
+      Promise.resolve().then(() => flushSheetQueue());
+    } else {
+      ui.pinAttempts += 1;
+      ui.pinBuffer = "";
+      if (ui.pinAttempts >= PIN_MAX_ATTEMPTS) {
+        ui.pinLockoutUntil = now + PIN_LOCKOUT_MS;
+        ui.pinAttempts = 0;
+        ui.pinError = t("pinLockoutMsg", { seconds: Math.ceil(PIN_LOCKOUT_MS / 1000) });
+      } else {
+        ui.pinError = t("pinWrongMsg", { remaining: PIN_MAX_ATTEMPTS - ui.pinAttempts });
+      }
+      render();
+    }
+  },
+  "lock-staff": () => {
+    if (dialog.open) dialog.close();
+    setStaffUnlocked(false);
+    ui.pinBuffer = "";
+    ui.pinError = "";
+    render();
+    showToast(t("toastPosLocked"));
+  },
+  "go-customer-table": ({ value }) => {
+    if (value) location.href = tableLink(value);
+  },
+
+  // === System Settings, Google Sheets & Data Management ===
+  "open-settings": ({ state, value }) => {
+    systemSettingsModal(state, value || ui.settingsTab);
+  },
+  "settings-tab": ({ state, value }) => {
+    systemSettingsModal(state, value);
+  },
+  "copy-pin-hash": async () => {
+    const snippet = `const STAFF_DEFAULT_PIN_HASH = "${getActivePinHash()}";`;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      showToast(t("toastPinHashCopied"));
+    } catch {
+      modal(
+        t("settingsCopyHashTitle"),
+        `<label class="field">${t("copyModalLabel")}<input readonly id="copy-link" value="${escapeHtml(snippet)}"></label>`,
+        true
+      );
+      document.querySelector("#copy-link")?.select?.();
+    }
+  },
+  "test-sheets": async () => {
+    const form = dialog.querySelector("#settings-sheets-form");
+    const cfg = form ? {
+      webAppUrl: String(new FormData(form).get("webAppUrl") || "").trim(),
+      secretToken: String(new FormData(form).get("secretToken") || "").trim(),
+      autoSync: new FormData(form).has("autoSync")
+    } : readSheetConfig();
+    const statusEl = dialog.querySelector("#sheets-status-text");
+    if (statusEl) statusEl.textContent = t("sheetsTestingStatus");
+    try {
+      const res = await testSheetWebhookConnection(cfg);
+      saveSheetConfig(cfg);
+      showToast(t("toastSheetsTestOk", { name: res.spreadsheet || "Google Sheets" }));
+      systemSettingsModal(readState(), "sheets");
+    } catch (err) {
+      const msg = err?.message || t("sheetsErrFailed");
+      ui.sheetLastError = msg;
+      showToast(t("toastSheetsTestFail", { error: msg }));
+      systemSettingsModal(readState(), "sheets");
+    }
+  },
+  "flush-sheets": async () => {
+    try {
+      const result = await flushSheetQueue({ silent: false });
+      showToast(t("toastSheetsFlushed", { count: result.synced }));
+    } catch (err) {
+      showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
+    }
+    if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
+      systemSettingsModal(readState(), "sheets");
+    }
+  },
+  "sync-all-sheets": async ({ state }) => {
+    if (!isSheetSyncConfigured()) {
+      showToast(t("sheetsErrNoUrl"));
+      return;
+    }
+    enqueueAllClosedOrdersForSheetSync(state);
+    try {
+      const result = await flushSheetQueue({ silent: false });
+      showToast(t("toastSheetsBatchDone", { synced: result.synced, skipped: result.skipped || 0 }));
+    } catch (err) {
+      showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
+    }
+    if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
+      systemSettingsModal(readState(), "sheets");
+    }
+  },
+  "copy-apps-script": async () => {
+    try {
+      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_TEMPLATE);
+      showToast(t("toastScriptCopied"));
+    } catch {
+      modal(
+        t("sheetsScriptTitle"),
+        `<label class="field">${t("sheetsScriptDesc")}<textarea readonly rows="10" id="copy-script">${escapeHtml(GOOGLE_APPS_SCRIPT_TEMPLATE)}</textarea></label>`,
+        false
+      );
+      document.querySelector("#copy-script")?.select?.();
+    }
+  },
+  "export-json": ({ state }) => {
+    const filename = `pos-backup-${todayKey()}.json`;
+    downloadTextFile(filename, serializeBackupJson(state), "application/json;charset=utf-8");
+    showToast(t("toastExportedJson"));
+  },
+  "export-csv": ({ state }) => {
+    const filename = `pos-sales-${todayKey()}.csv`;
+    downloadTextFile(filename, buildSalesCsv(state.orders), "text/csv;charset=utf-8");
+    showToast(t("toastExportedCsv"));
+  },
+  "trigger-import-json": () => {
+    const input = dialog.querySelector("#import-json-file");
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+  },
+  "archive-orders": ({ state, value, button }) => {
+    const days = Math.max(1, Number(value) || 30);
+    if (button.dataset.confirm !== "yes") {
+      button.dataset.confirm = "yes";
+      button.classList.add("danger-solid");
+      button.innerHTML = `${icon("archive")} ${t("confirmArchiveBtn", { days })}`;
+      return;
+    }
+    const { archivedOrders, count } = archiveOldOrders(state, days);
+    if (!count) {
+      showToast(t("toastArchiveNone", { days }));
+      systemSettingsModal(state, "data");
+      return;
+    }
+    downloadTextFile(
+      `pos-archive-${days}d-${todayKey()}.json`,
+      JSON.stringify({ archivedAt: new Date().toISOString(), olderThanDays: days, orders: archivedOrders }, null, 2),
+      "application/json;charset=utf-8"
+    );
+    saveAndRender(state, t("toastArchivedOrders", { count }));
+    systemSettingsModal(state, "data");
   },
 
   // === Toast & Undo ===

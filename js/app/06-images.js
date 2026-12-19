@@ -41,7 +41,7 @@ function resolveItemPhoto(item, state) {
 function photo(item, cls = "", state = null) {
   const resolved = resolveItemPhoto(item, state);
   if (resolved.url) {
-    return `<div class="food-photo photo-custom ${cls}" aria-hidden="true"><img src="${escape(resolved.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
+    return `<div class="food-photo photo-custom ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
   }
   if (Number.isInteger(resolved.sprite)) {
     return `<div class="food-photo photo-${resolved.sprite} ${cls}" aria-hidden="true"></div>`;
@@ -93,10 +93,17 @@ async function uploadMenuImageFile(file) {
   const prepared = await optimizeImageForUpload(file);
   const body = new FormData();
   body.append("file", prepared, prepared.name || "menu-upload.webp");
-  body.append("upload_preset", cfg.uploadPreset);
   if (cfg.folder) body.append("folder", cfg.folder);
 
-  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`;
+  let endpoint;
+  if (cfg.signedEndpoint) {
+    // Signed upload: your own backend / edge function signs and forwards the upload.
+    endpoint = cfg.signedEndpoint;
+  } else {
+    body.append("upload_preset", cfg.uploadPreset);
+    endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`;
+  }
+
   let res;
   try {
     res = await fetch(endpoint, { method: "POST", body });
@@ -106,13 +113,14 @@ async function uploadMenuImageFile(file) {
 
   let data = null;
   try { data = await res.json(); } catch { /* Non-JSON response */ }
-  if (!res.ok || !data?.secure_url) {
+  const uploadedUrl = data?.secure_url || data?.url;
+  if (!res.ok || !uploadedUrl) {
     if (res.status === 413) throw new Error(t("uploadErrTooLarge"));
     throw new Error(data?.error?.message ? `${t("uploadErrFailed")} (${data.error.message})` : t("uploadErrFailed"));
   }
 
   return {
-    url: toOptimizedCloudinaryUrl(data.secure_url),
+    url: toOptimizedCloudinaryUrl(uploadedUrl),
     width: data.width || 720,
     height: data.height || 480,
     bytes: data.bytes || prepared.size

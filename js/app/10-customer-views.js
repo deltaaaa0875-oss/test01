@@ -13,7 +13,7 @@ function invalidTableView() {
       <section class="panel invalid-table">
         <span class="invalid-icon">${icon("alert")}</span>
         <h1>${t("invalidTableTitle")}</h1>
-        <p>${t("invalidTableBody", { table: escape(rawTableParam || t("unspecifiedTable")) })}</p>
+        <p>${t("invalidTableBody", { table: escapeHtml(rawTableParam || t("unspecifiedTable")) })}</p>
       </section>
     </main>
   </div>`;
@@ -53,7 +53,7 @@ function customerView(state) {
       <div class="customer-head-actions">
         ${langSwitcher("customer-lang")}
         <span class="customer-table">${t("tableName", { table: customerTable })}</span>
-        <button class="button customer-orders" data-action="my-orders" aria-label="${escape(t("customerOrdersAria", { table: customerTable, count: orders.length }))}">
+        <button class="button customer-orders" data-action="my-orders" aria-label="${escapeHtml(t("customerOrdersAria", { table: customerTable, count: orders.length }))}">
           ${icon("receipt")} ${t("customerOrdersBtn")}${orders.length ? `<span aria-hidden="true">${orders.length}</span>` : ""}
         </button>
       </div>
@@ -65,9 +65,9 @@ function customerView(state) {
       <div class="customer-menu-head">
         <div class="customer-menu-bar">
           <h2 id="customer-menu-title" tabindex="-1">${t("customerMenuHeading")}</h2>
-          <label class="search-box customer-search">${icon("search")}<input type="search" id="customer-search" value="${escape(ui.customerQuery)}" placeholder="${escape(t("foodSearchPlaceholder"))}" aria-label="${escape(t("foodSearchAria"))}"></label>
+          <label class="search-box customer-search">${icon("search")}<input type="search" id="customer-search" value="${escapeHtml(ui.customerQuery)}" placeholder="${escapeHtml(t("foodSearchPlaceholder"))}" aria-label="${escapeHtml(t("foodSearchAria"))}"></label>
         </div>
-        <div class="filters" aria-label="${escape(t("menuCategoriesAria"))}">${categoryButtons}</div>
+        <div class="filters" aria-label="${escapeHtml(t("menuCategoriesAria"))}">${categoryButtons}</div>
       </div>
       <div class="food-grid" id="customer-food-grid">${customerMenuGrid(state)}</div>
     </main>
