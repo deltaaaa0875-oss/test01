@@ -37,6 +37,10 @@ function staffPinLockView(state) {
           <button type="button" class="pin-key" data-action="pin-digit" data-value="0" ${lockedSec > 0 ? "disabled" : ""}>0</button>
           <button type="button" class="pin-key pin-key-util" data-action="pin-back" aria-label="${escapeHtml(t("pinBackspaceAria"))}" ${lockedSec > 0 ? "disabled" : ""}>${icon("back")}</button>
         </div>
+        <label class="pin-remember" for="pin-remember-checkbox">
+          <input type="checkbox" id="pin-remember-checkbox" ${ui.pinRemember ? "checked" : ""} ${lockedSec > 0 ? "disabled" : ""} />
+          <span>${t("pinRememberLabel")}</span>
+        </label>
         <button type="button" class="button primary full pin-submit-btn" data-action="pin-submit" ${lockedSec > 0 || ui.pinBuffer.length < 4 ? "disabled" : ""}>
           ${icon("check")} <span>${t("pinUnlockBtn")}</span>
         </button>

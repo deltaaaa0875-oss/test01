@@ -354,11 +354,6 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
         </div>
         ${langSwitcher("settings-lang")}
       </div>
-      <div class="settings-adapter-box">
-        <strong>${t("settingsAdapterLabel")}</strong>
-        <span>${escapeHtml(DataStore.getAdapter().name)} · Schema v${SCHEMA_VERSION}</span>
-        <small>${t("settingsAdapterHelp")}</small>
-      </div>
       <div class="modal-actions">
         <button type="button" class="button secondary" data-action="close">${t("close")}</button>
         <button type="submit" class="button primary">${icon("check")} ${t("saveSettingsBtn")}</button>
@@ -366,6 +361,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     </form>`;
   } else if (activeTab === "security") {
     const isDefault = isUsingDefaultPin();
+    const isRemembered = typeof isStaffPinRemembered === "function" && isStaffPinRemembered();
     pane = `<form id="settings-pin-form" class="form settings-pane" novalidate>
       ${isDefault ? `<div class="settings-alert is-warn">${icon("alert")}<span>${t("settingsDefaultPinWarn")}</span></div>` : ""}
       <label class="field">${t("settingsCurrentPinLabel")}
@@ -383,10 +379,10 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
       <div class="settings-divider"></div>
       <div class="settings-inline-card">
         <div>
-          <strong>${t("settingsCopyHashTitle")}</strong>
-          <small>${t("settingsCopyHashDesc")}</small>
+          <strong>${t("settingsRememberPinTitle")}</strong>
+          <small>${t("settingsRememberPinDesc")}</small>
         </div>
-        <button type="button" class="button secondary" data-action="copy-pin-hash">${icon("copy")} ${t("copyHashBtn")}</button>
+        <button type="button" class="button secondary pin-remember-btn${isRemembered ? " is-active" : ""}" data-action="toggle-remember-pin" aria-pressed="${isRemembered ? "true" : "false"}">${icon(isRemembered ? "check" : "lock")} ${t(isRemembered ? "rememberPinActiveBtn" : "rememberPinBtn")}</button>
       </div>
       <div class="modal-actions modal-actions-split">
         <button type="button" class="button danger-ghost" data-action="lock-staff">${icon("lock")} ${t("lockNowBtn")}</button>

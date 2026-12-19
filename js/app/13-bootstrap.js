@@ -608,6 +608,10 @@ async function handleImportJsonFile(fileInput) {
 
 async function handleChange(event) {
   const target = event.target;
+  if (target.id === "pin-remember-checkbox") {
+    ui.pinRemember = Boolean(target.checked);
+    return;
+  }
   if (target.id === "menu-image-file") {
     await handleImageFileChange(target);
     return;

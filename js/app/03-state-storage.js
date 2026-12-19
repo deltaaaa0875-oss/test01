@@ -720,7 +720,7 @@ function parseAndApplySettingsJson(rawText, state = readState()) {
 }
 
 function resetLocalSettingOverrides(state = readState()) {
-  const keys = [staffPinHashKey, cloudinaryConfigKey, sheetsConfigKey, voiceConfigKey, backendConfigKey];
+  const keys = [staffPinHashKey, staffRememberKey, cloudinaryConfigKey, sheetsConfigKey, voiceConfigKey, backendConfigKey];
   for (const key of keys) {
     try { localStorage.removeItem(key); } catch { /* Ignore storage errors. */ }
   }
@@ -970,12 +970,30 @@ function savePinLockState(attempts, lockoutUntil) {
   } catch { /* Ignore storage errors. */ }
 }
 
-function readStaffSessionUnlocked() {
+function isStaffPinRemembered() {
   try {
-    return sessionStorage.getItem(staffSessionKey) === "1";
+    const rememberedHash = localStorage.getItem(staffRememberKey);
+    return Boolean(rememberedHash && rememberedHash.trim().toLowerCase() === getActivePinHash());
   } catch {
     return false;
   }
+}
+
+function readStaffSessionUnlocked() {
+  try {
+    if (sessionStorage.getItem(staffSessionKey) === "1") return true;
+  } catch { /* Ignore storage errors. */ }
+  try {
+    const rememberedHash = localStorage.getItem(staffRememberKey);
+    if (rememberedHash && rememberedHash.trim().toLowerCase() === getActivePinHash()) {
+      try { sessionStorage.setItem(staffSessionKey, "1"); } catch { /* Ignore storage errors. */ }
+      return true;
+    }
+    if (rememberedHash) {
+      localStorage.removeItem(staffRememberKey);
+    }
+  } catch { /* Ignore storage errors. */ }
+  return false;
 }
 
 function isStaffUnlocked() {
@@ -983,11 +1001,20 @@ function isStaffUnlocked() {
   return Boolean(ui.staffUnlocked);
 }
 
-function setStaffUnlocked(unlocked) {
+function setStaffUnlocked(unlocked, options = {}) {
   ui.staffUnlocked = Boolean(unlocked);
   try {
-    if (ui.staffUnlocked) sessionStorage.setItem(staffSessionKey, "1");
-    else sessionStorage.removeItem(staffSessionKey);
+    if (ui.staffUnlocked) {
+      sessionStorage.setItem(staffSessionKey, "1");
+      if (options.remember) {
+        localStorage.setItem(staffRememberKey, getActivePinHash());
+      } else if (options.remember === false) {
+        localStorage.removeItem(staffRememberKey);
+      }
+    } else {
+      sessionStorage.removeItem(staffSessionKey);
+      localStorage.removeItem(staffRememberKey);
+    }
   } catch { /* Ignore storage errors. */ }
 }
 
@@ -1001,6 +1028,9 @@ function updateStaffPin(newPin) {
   const hashed = hashPin(clean);
   try {
     localStorage.setItem(staffPinHashKey, hashed);
+    if (localStorage.getItem(staffRememberKey)) {
+      localStorage.setItem(staffRememberKey, hashed);
+    }
   } catch { /* Ignore storage errors. */ }
   return hashed;
 }

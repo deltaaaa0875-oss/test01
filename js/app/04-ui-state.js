@@ -45,6 +45,7 @@ const ui = {
 
   // Staff PIN gate
   staffUnlocked: readStaffSessionUnlocked(),
+  pinRemember: false,
   pinBuffer: "",
   pinError: "",
   pinAttempts: initialPinLock.attempts,

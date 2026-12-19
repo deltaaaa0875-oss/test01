@@ -863,7 +863,7 @@ const actionHandlers = {
     if (ui.pinBuffer.length < 4) return;
     if (verifyStaffPin(ui.pinBuffer)) {
       clearTimeout(ui.pinLockTimer);
-      setStaffUnlocked(true);
+      setStaffUnlocked(true, { remember: ui.pinRemember });
       ui.pinBuffer = "";
       ui.pinError = "";
       ui.pinAttempts = 0;
@@ -894,6 +894,7 @@ const actionHandlers = {
     stopVoiceAnnouncement();
     if (dialog.open) dialog.close();
     setStaffUnlocked(false);
+    ui.pinRemember = false;
     ui.pinBuffer = "";
     ui.pinError = "";
     render();
@@ -909,6 +910,13 @@ const actionHandlers = {
   },
   "settings-tab": ({ state, value }) => {
     systemSettingsModal(state, value);
+  },
+  "toggle-remember-pin": ({ state }) => {
+    const next = !(typeof isStaffPinRemembered === "function" && isStaffPinRemembered());
+    setStaffUnlocked(true, { remember: next });
+    ui.pinRemember = next;
+    systemSettingsModal(state, "security");
+    showToast(t(next ? "toastPinRememberOn" : "toastPinRememberOff"));
   },
   "copy-pin-hash": async ({ button }) => {
     const snippet = `const STAFF_DEFAULT_PIN_HASH = "${getActivePinHash()}";`;

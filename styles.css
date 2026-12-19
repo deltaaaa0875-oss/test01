@@ -1262,6 +1262,9 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .pin-key:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--brand); }
 .pin-key:active:not(:disabled) { transform: scale(0.97); }
 .pin-key-util { font-size: .875rem; font-weight: 600; color: var(--muted); background: var(--surface-subtle); }
+.pin-remember { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 2px; font-size: .875rem; font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; }
+.pin-remember input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--brand); cursor: pointer; margin: 0; }
+.pin-remember:has(input:disabled) { opacity: .55; cursor: not-allowed; }
 .pin-submit-btn { margin-top: 4px; }
 .pin-back-customer { margin-top: -4px; }
 
@@ -1368,6 +1371,9 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .settings-inline-card strong, .settings-status-card strong { display: block; font-size: .875rem; }
 .settings-inline-card small, .settings-status-card small, .settings-adapter-box small, .storage-card small { display: block; color: var(--muted); }
 .settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pin-remember-btn { min-height: 36px; padding: 6px 12px; font-size: .8125rem; }
+.pin-remember-btn.is-active { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.pin-remember-btn.is-active:hover { background: #d1fadf; border-color: #6ce9a6; }
 .status-err-text { color: var(--danger) !important; margin-top: 2px; }
 .storage-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .875rem; }
 .storage-meter { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
