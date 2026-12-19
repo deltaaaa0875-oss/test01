@@ -30,7 +30,7 @@
 | `js/app/12-actions.js` | Action Handlers แยกตามหมวดงานพร้อมด่านตรวจสิทธิ์เมื่อหน้าจอล็อกอยู่ |
 | `js/app/13-bootstrap.js` | `render()` หลัก, จัดการฟอร์ม/คีย์บอร์ด และการซิงก์ข้ามแท็บ/ออนไลน์ |
 | `docs/google-apps-script.gs` | โค้ด Google Apps Script พร้อมนำไป Deploy เป็น Web App รับข้อมูลเข้า Google Sheets |
-| `docs/supabase-schema.sql` | สคริปต์ SQL สร้างตาราง (`pos_settings`, `pos_menu_items`, `pos_orders`), RLS, RPC `create_customer_order` และเปิด Realtime |
+| `docs/supabase-schema.sql` | สคริปต์ SQL สร้างตาราง (`pos_settings`, `pos_menu_items`, `pos_orders`, `pos_staff_config`), RLS, RPC `create_customer_order` และเปิด Realtime |
 | `tools/voice-server.py` | เซิร์ฟเวอร์ Local Neural TTS (`edge-tts`) สำหรับรันบนเครื่องเคาน์เตอร์ (`127.0.0.1:5050`) |
 | `tools/start-voice-server.bat` | สคริปต์เปิดใช้งานเซิร์ฟเวอร์เสียง Neural บน Windows แบบคลิกเดียว |
 | `food.jpg` | ภาพอาหารตัวอย่างแบบสไปรต์ |
@@ -87,5 +87,6 @@
 3. **สร้างบัญชีพนักงานเคาน์เตอร์:** ไปที่ **Authentication → Users → Add user** สร้างอีเมล/รหัสผ่านของร้าน (ติ๊ก **Auto Confirm User** และปิด Public Sign-up) เพื่อให้เครื่องเคาน์เตอร์มีสิทธิ์ `authenticated` ตาม RLS
 4. **คัดลอก Project URL และ Anon Key:** ไปที่ **Project Settings → API** คัดลอกเฉพาะ **Project URL** และ **anon / publishable key** *(ห้ามนำ `service_role` key มาใช้ฝั่งหน้าเว็บเด็ดขาด)*
 5. **เชื่อมต่อและส่งเมนูขึ้นคลาวด์:** เปิดหน้าเคาน์เตอร์ → **ตั้งค่าระบบ → คลาวด์** เลือก **Supabase Cloud + Realtime** กรอก URL/Key, ล็อกอินบัญชีพนักงาน, กด **ทดสอบเชื่อมต่อ** และ **ส่งข้อมูลขึ้นคลาวด์** จากนั้นดาวน์โหลด `site-config.js` (ตั้ง `productionMode: true`) ก่อน Deploy ขึ้น GitHub Pages
+6. **ซิงก์ค่า Google Sheets และ Cloudinary เฉพาะพนักงาน (ไม่ขึ้น GitHub):** หลังจากล็อกอินบัญชีพนักงานในแท็บ **คลาวด์** แล้ว ให้กรอกค่าในแท็บ **Google Sheets** และ **อัปโหลดรูป (Cloudinary)** แล้วกดบันทึก ระบบจะเก็บค่าไว้ในตาราง `pos_staff_config` (เปิดสิทธิ์ RLS เฉพาะ `authenticated` เท่านั้น) ทำให้พนักงานทุกเครื่องที่ล็อกอินได้รับค่าอัตโนมัติโดยไม่ต้องกรอกซ้ำและไม่เปิดเผยข้อมูลลับใน GitHub
 
 สำหรับเซิร์ฟเวอร์ **Custom REST API** สามารถเลือกโหมด **Custom REST API** ในแท็บ **คลาวด์** และระบุ Base URL (รองรับ `GET /state`, `POST /orders`, `PATCH/DELETE /orders/:id`, `PUT /menu`, `PUT /settings`) ได้ทันทีเช่นกัน

@@ -67,6 +67,13 @@ create table if not exists public.pos_orders (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.pos_staff_config (
+  store_id text primary key default 'default',
+  cloudinary jsonb not null default '{}'::jsonb,
+  sheets jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists idx_pos_orders_store_status_created
   on public.pos_orders (store_id, status, created_at desc);
 create index if not exists idx_pos_orders_store_table_status
@@ -77,10 +84,12 @@ create index if not exists idx_pos_menu_items_store_sort
 alter table public.pos_settings enable row level security;
 alter table public.pos_menu_items enable row level security;
 alter table public.pos_orders enable row level security;
+alter table public.pos_staff_config enable row level security;
 
 revoke all on public.pos_settings, public.pos_menu_items, public.pos_orders from anon, authenticated;
+revoke all on public.pos_staff_config from public, anon, authenticated;
 grant select on public.pos_settings, public.pos_menu_items, public.pos_orders to anon;
-grant select, insert, update, delete on public.pos_settings, public.pos_menu_items, public.pos_orders to authenticated;
+grant select, insert, update, delete on public.pos_settings, public.pos_menu_items, public.pos_orders, public.pos_staff_config to authenticated;
 
 drop policy if exists pos_settings_anon_select on public.pos_settings;
 create policy pos_settings_anon_select on public.pos_settings for select to anon using (true);
@@ -96,6 +105,9 @@ drop policy if exists pos_orders_anon_select_active on public.pos_orders;
 create policy pos_orders_anon_select_active on public.pos_orders for select to anon using (status in ('new', 'cooking', 'served'));
 drop policy if exists pos_orders_auth_all on public.pos_orders;
 create policy pos_orders_auth_all on public.pos_orders for all to authenticated using (true) with check (true);
+
+drop policy if exists pos_staff_config_auth_all on public.pos_staff_config;
+create policy pos_staff_config_auth_all on public.pos_staff_config for all to authenticated using (true) with check (true);
 
 create or replace function public.create_customer_order(
   p_store_id text,
@@ -184,6 +196,7 @@ begin
   begin alter publication supabase_realtime add table public.pos_settings; exception when duplicate_object or undefined_object then null; end;
   begin alter publication supabase_realtime add table public.pos_menu_items; exception when duplicate_object or undefined_object then null; end;
   begin alter publication supabase_realtime add table public.pos_orders; exception when duplicate_object or undefined_object then null; end;
+  begin alter publication supabase_realtime add table public.pos_staff_config; exception when duplicate_object or undefined_object then null; end;
 end $$;`;
 
 let backendSupabaseSdkPromise = null;
@@ -192,6 +205,295 @@ let backendCachedSupabaseKey = "";
 let backendCachedSupabaseFactory = null;
 let activeBackendAdapter = null;
 let backendOnlineListenerBound = false;
+const staffCloudConfigMeta = {
+  status: "idle", // idle | synced | empty | unauthenticated | missing_table | error
+  syncedAt: null,
+  error: "",
+  hasCloudinary: false,
+  hasSheets: false
+};
+
+function isCustomerContext() {
+  return Boolean(
+    (typeof customerTable !== "undefined" && customerTable)
+    || (typeof invalidTable !== "undefined" && invalidTable)
+  );
+}
+
+function isMissingStaffConfigTableError(err) {
+  if (!err) return false;
+  const code = String(err.code || err.status || "").trim().toUpperCase();
+  const msg = String(err.message || err.details || err.hint || err || "").toLowerCase();
+  if (code === "42P01" || code === "PGRST205" || code === "PGRST204") return true;
+  if (msg.includes("pos_staff_config") && (msg.includes("does not exist") || msg.includes("not found") || msg.includes("schema cache"))) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeStaffCloudCloudinary(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!("cloudName" in raw || "uploadPreset" in raw || "folder" in raw || "signedEndpoint" in raw)) {
+    return null;
+  }
+  return {
+    cloudName: String(raw.cloudName ?? "").trim(),
+    uploadPreset: String(raw.uploadPreset ?? "").trim(),
+    folder: String(raw.folder ?? "menu-items").trim(),
+    signedEndpoint: String(raw.signedEndpoint ?? "").trim()
+  };
+}
+
+function normalizeStaffCloudSheets(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!("webAppUrl" in raw || "secretToken" in raw || "autoSync" in raw)) {
+    return null;
+  }
+  return {
+    webAppUrl: String(raw.webAppUrl ?? "").trim(),
+    secretToken: String(raw.secretToken ?? "").trim(),
+    autoSync: raw.autoSync !== false
+  };
+}
+
+function getStaffCloudConfigMeta() {
+  return { ...staffCloudConfigMeta };
+}
+
+function isStaffBackendSignedIn() {
+  const cfg = readBackendConfig();
+  if (cfg.provider !== "supabase" || !isBackendConfigured(cfg)) return false;
+  const status = typeof DataStore === "object" && typeof DataStore.getSyncStatus === "function"
+    ? DataStore.getSyncStatus()
+    : null;
+  return Boolean(status && String(status.authEmail || "").trim());
+}
+
+function applyRemoteStaffConfigRow(row, { refreshModal = false } = {}) {
+  if (!row || typeof row !== "object") {
+    return { changed: false, cloudinaryApplied: false, sheetsApplied: false };
+  }
+  const cloud = normalizeStaffCloudCloudinary(row.cloudinary);
+  const sheets = normalizeStaffCloudSheets(row.sheets);
+  let cloudinaryApplied = false;
+  let sheetsApplied = false;
+
+  if (cloud && typeof saveCloudinaryConfig === "function") {
+    const prevCloud = typeof readCloudinaryConfig === "function" ? readCloudinaryConfig() : {};
+    const cloudChanged = prevCloud.cloudName !== cloud.cloudName
+      || prevCloud.uploadPreset !== cloud.uploadPreset
+      || prevCloud.folder !== cloud.folder
+      || prevCloud.signedEndpoint !== cloud.signedEndpoint;
+    if (cloudChanged) {
+      saveCloudinaryConfig(cloud);
+      cloudinaryApplied = true;
+    }
+  }
+
+  if (sheets && typeof saveSheetConfig === "function") {
+    const prevSheets = typeof readSheetConfig === "function" ? readSheetConfig() : {};
+    const sheetsChanged = prevSheets.webAppUrl !== sheets.webAppUrl
+      || prevSheets.secretToken !== sheets.secretToken
+      || Boolean(prevSheets.autoSync) !== Boolean(sheets.autoSync);
+    if (sheetsChanged) {
+      saveSheetConfig(sheets);
+      sheetsApplied = true;
+    }
+  }
+
+  staffCloudConfigMeta.status = "synced";
+  staffCloudConfigMeta.syncedAt = Date.now();
+  staffCloudConfigMeta.error = "";
+  staffCloudConfigMeta.hasCloudinary = Boolean(cloud && (cloud.signedEndpoint || (cloud.cloudName && cloud.uploadPreset)));
+  staffCloudConfigMeta.hasSheets = Boolean(sheets && sheets.webAppUrl);
+
+  const changed = cloudinaryApplied || sheetsApplied;
+  if (!isCustomerContext()) {
+    if (sheetsApplied) {
+      if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      if (
+        typeof isSheetSyncConfigured === "function"
+        && isSheetSyncConfigured()
+        && typeof getSheetQueueCount === "function"
+        && getSheetQueueCount() > 0
+        && typeof flushSheetQueue === "function"
+        && (typeof isStaffUnlocked !== "function" || isStaffUnlocked())
+      ) {
+        Promise.resolve().then(() => flushSheetQueue({ silent: true }));
+      }
+    }
+    if (changed && typeof dialog !== "undefined" && dialog?.open && typeof systemSettingsModal === "function") {
+      const activeTag = typeof document !== "undefined" ? document.activeElement?.tagName : "";
+      const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      if (refreshModal || !isTyping) {
+        if (sheetsApplied && dialog.querySelector("#settings-sheets-form")) {
+          systemSettingsModal(readState(), "sheets");
+        } else if (cloudinaryApplied && dialog.querySelector("#settings-upload-form")) {
+          systemSettingsModal(readState(), "upload");
+        }
+      }
+    }
+  }
+
+  return { changed, cloudinaryApplied, sheetsApplied };
+}
+
+async function pullStaffCloudConfig(cfg = readBackendConfig(), { silent = true, refreshModal = false } = {}) {
+  if (isCustomerContext()) {
+    return { ok: false, skipped: true, reason: "customer" };
+  }
+  const clean = normalizeBackendConfig(cfg);
+  if (clean.provider !== "supabase" || !isBackendConfigured(clean)) {
+    return { ok: false, skipped: true, reason: "not_supabase" };
+  }
+  if (isBrowserOffline()) {
+    return { ok: false, skipped: true, reason: "offline" };
+  }
+  try {
+    const sb = await getSupabaseClient(clean);
+    const sessionRes = await sb?.auth?.getSession?.();
+    const email = sessionRes?.data?.session?.user?.email || "";
+    if (!email) {
+      staffCloudConfigMeta.status = "unauthenticated";
+      staffCloudConfigMeta.error = "";
+      return { ok: false, skipped: true, reason: "unauthenticated" };
+    }
+    const res = await sb.from("pos_staff_config").select("*").eq("store_id", clean.storeId);
+    if (res?.error) {
+      if (isMissingStaffConfigTableError(res.error)) {
+        staffCloudConfigMeta.status = "missing_table";
+        staffCloudConfigMeta.error = formatBackendError(res.error, "Missing pos_staff_config table");
+        const out = { ok: false, missingTable: true, error: staffCloudConfigMeta.error };
+        if (!silent) throw new Error(staffCloudConfigMeta.error);
+        return out;
+      }
+      const errMsg = formatBackendError(res.error, "Failed to load staff config from Supabase");
+      staffCloudConfigMeta.status = "error";
+      staffCloudConfigMeta.error = errMsg;
+      if (!silent) throw new Error(errMsg);
+      return { ok: false, error: errMsg };
+    }
+    const row = unwrapSingleRow(res?.data);
+    if (!row) {
+      staffCloudConfigMeta.status = "empty";
+      staffCloudConfigMeta.syncedAt = Date.now();
+      staffCloudConfigMeta.error = "";
+      staffCloudConfigMeta.hasCloudinary = false;
+      staffCloudConfigMeta.hasSheets = false;
+      return { ok: true, found: false, changed: false, cloudinaryApplied: false, sheetsApplied: false };
+    }
+    const applied = applyRemoteStaffConfigRow(row, { refreshModal });
+    return { ok: true, found: true, ...applied };
+  } catch (err) {
+    const errMsg = formatBackendError(err, "Failed to pull staff config");
+    if (!isMissingStaffConfigTableError(err)) {
+      staffCloudConfigMeta.status = "error";
+      staffCloudConfigMeta.error = errMsg;
+    }
+    if (!silent) throw err;
+    return { ok: false, error: errMsg };
+  }
+}
+
+async function pushStaffCloudConfig({ section = "all", cloudinary = null, sheets = null } = {}, cfg = readBackendConfig()) {
+  if (isCustomerContext()) {
+    return { ok: false, skipped: true, reason: "customer" };
+  }
+  const clean = normalizeBackendConfig(cfg);
+  if (clean.provider !== "supabase" || !isBackendConfigured(clean)) {
+    return { ok: false, skipped: true, reason: "not_supabase" };
+  }
+  if (isBrowserOffline()) {
+    return { ok: false, skipped: true, reason: "offline" };
+  }
+  try {
+    const sb = await getSupabaseClient(clean);
+    const sessionRes = await sb?.auth?.getSession?.();
+    const email = sessionRes?.data?.session?.user?.email || "";
+    if (!email) {
+      staffCloudConfigMeta.status = "unauthenticated";
+      return { ok: false, skipped: true, reason: "unauthenticated" };
+    }
+
+    // Read existing remote row first so saving Sheets does not overwrite Cloudinary (or vice versa)
+    let existingRow = null;
+    const existingRes = await sb.from("pos_staff_config").select("*").eq("store_id", clean.storeId);
+    if (existingRes?.error) {
+      if (isMissingStaffConfigTableError(existingRes.error)) {
+        staffCloudConfigMeta.status = "missing_table";
+        staffCloudConfigMeta.error = formatBackendError(existingRes.error, "Missing pos_staff_config table");
+        return { ok: false, missingTable: true, error: staffCloudConfigMeta.error };
+      }
+      const errMsg = formatBackendError(existingRes.error, "Failed to read staff config");
+      staffCloudConfigMeta.status = "error";
+      staffCloudConfigMeta.error = errMsg;
+      return { ok: false, error: errMsg };
+    }
+    existingRow = unwrapSingleRow(existingRes?.data);
+
+    const localCloudRaw = cloudinary || (typeof readCloudinaryConfig === "function" ? readCloudinaryConfig() : {});
+    const localSheetsRaw = sheets || (typeof readSheetConfig === "function" ? readSheetConfig() : {});
+    const localCloud = {
+      cloudName: String(localCloudRaw.cloudName ?? "").trim(),
+      uploadPreset: String(localCloudRaw.uploadPreset ?? "").trim(),
+      folder: String(localCloudRaw.folder ?? "menu-items").trim(),
+      signedEndpoint: String(localCloudRaw.signedEndpoint ?? "").trim()
+    };
+    const localSheets = {
+      webAppUrl: String(localSheetsRaw.webAppUrl ?? "").trim(),
+      secretToken: String(localSheetsRaw.secretToken ?? "").trim(),
+      autoSync: localSheetsRaw.autoSync !== false
+    };
+
+    const remoteCloud = normalizeStaffCloudCloudinary(existingRow?.cloudinary);
+    const remoteSheets = normalizeStaffCloudSheets(existingRow?.sheets);
+
+    const hasLocalCloud = Boolean(localCloud.signedEndpoint || (localCloud.cloudName && localCloud.uploadPreset));
+    const hasLocalSheets = Boolean(localSheets.webAppUrl);
+
+    let nextCloud = localCloud;
+    let nextSheets = localSheets;
+    if (section === "sheets") {
+      nextCloud = remoteCloud || (hasLocalCloud ? localCloud : {});
+    } else if (section === "cloudinary") {
+      nextSheets = remoteSheets || (hasLocalSheets ? localSheets : {});
+    } else {
+      if (!hasLocalCloud && remoteCloud) nextCloud = remoteCloud;
+      if (!hasLocalSheets && remoteSheets) nextSheets = remoteSheets;
+    }
+
+    const row = {
+      store_id: clean.storeId,
+      cloudinary: nextCloud,
+      sheets: nextSheets
+    };
+    const upsertRes = await sb.from("pos_staff_config").upsert(row, { onConflict: "store_id" });
+    if (upsertRes?.error) {
+      if (isMissingStaffConfigTableError(upsertRes.error)) {
+        staffCloudConfigMeta.status = "missing_table";
+        staffCloudConfigMeta.error = formatBackendError(upsertRes.error, "Missing pos_staff_config table");
+        return { ok: false, missingTable: true, error: staffCloudConfigMeta.error };
+      }
+      const errMsg = formatBackendError(upsertRes.error, "Failed to save staff config to Supabase");
+      staffCloudConfigMeta.status = "error";
+      staffCloudConfigMeta.error = errMsg;
+      return { ok: false, error: errMsg };
+    }
+
+    staffCloudConfigMeta.status = "synced";
+    staffCloudConfigMeta.syncedAt = Date.now();
+    staffCloudConfigMeta.error = "";
+    staffCloudConfigMeta.hasCloudinary = Boolean(nextCloud && (nextCloud.signedEndpoint || (nextCloud.cloudName && nextCloud.uploadPreset)));
+    staffCloudConfigMeta.hasSheets = Boolean(nextSheets && nextSheets.webAppUrl);
+
+    return { ok: true, row };
+  } catch (err) {
+    const errMsg = formatBackendError(err, "Failed to sync staff config");
+    staffCloudConfigMeta.status = "error";
+    staffCloudConfigMeta.error = errMsg;
+    return { ok: false, error: errMsg };
+  }
+}
 
 // --- Config Helpers ---
 
@@ -955,6 +1257,7 @@ function createSupabaseAdapter(rawCfg) {
   let client = null;
   let realtimeChannel = null;
   let realtimeSubscribed = false;
+  let staffConfigChannel = null;
   let authSubscription = null;
   let flushing = false;
   let destroyed = false;
@@ -1127,9 +1430,19 @@ function createSupabaseAdapter(rawCfg) {
       if (!authSubscription && typeof sb.auth?.onAuthStateChange === "function") {
         const subRes = sb.auth.onAuthStateChange((_event, session) => {
           if (destroyed) return;
-          emitSyncStatus({ authEmail: session?.user?.email || "" });
+          const nextEmail = session?.user?.email || "";
+          emitSyncStatus({ authEmail: nextEmail });
+          if (nextEmail && !isCustomerContext()) {
+            startStaffConfigRealtime(sb);
+            Promise.resolve().then(() => pullStaffCloudConfig(config, { silent: true }));
+          } else {
+            stopStaffConfigRealtime();
+          }
         });
         authSubscription = subRes?.data?.subscription || null;
+      }
+      if (syncStatus.authEmail && !isCustomerContext()) {
+        startStaffConfigRealtime(sb);
       }
     } catch (err) {
       if (!destroyed) {
@@ -1139,6 +1452,29 @@ function createSupabaseAdapter(rawCfg) {
         });
       }
     }
+  }
+
+  function startStaffConfigRealtime(sb) {
+    if (destroyed || staffConfigChannel || isCustomerContext() || !sb || typeof sb.channel !== "function") return;
+    try {
+      const filter = `store_id=eq.${config.storeId}`;
+      const ch = sb.channel(`pos-staff-config-${config.storeId}`);
+      ch.on("postgres_changes", { event: "*", schema: "public", table: "pos_staff_config", filter }, payload => {
+        if (destroyed || !payload || !payload.new) return;
+        applyRemoteStaffConfigRow(payload.new, { refreshModal: false });
+      });
+      staffConfigChannel = ch;
+      ch.subscribe();
+    } catch { /* Ignore optional staff config realtime errors. */ }
+  }
+
+  function stopStaffConfigRealtime() {
+    if (!staffConfigChannel) return;
+    try {
+      if (client && typeof client.removeChannel === "function") client.removeChannel(staffConfigChannel);
+      else if (typeof staffConfigChannel.unsubscribe === "function") staffConfigChannel.unsubscribe();
+    } catch { /* Ignore channel cleanup errors. */ }
+    staffConfigChannel = null;
   }
 
   async function executeSupabaseOrderCreate(sb, { table, items, createdAt, clientRef, isCustomer }) {
@@ -1294,7 +1630,7 @@ function createSupabaseAdapter(rawCfg) {
 
     try {
       const sb = await ensureClient();
-      await readSessionEmail(sb);
+      const sessionEmail = await readSessionEmail(sb);
 
       const settingsQuery = sb.from("pos_settings").select("*").eq("store_id", config.storeId);
       const menuQuery = runOptionalOrder(
@@ -1346,6 +1682,10 @@ function createSupabaseAdapter(rawCfg) {
 
       if (getBackendWriteQueueCount("supabase", config.storeId) > 0 && !isBrowserOffline()) {
         Promise.resolve().then(() => flushQueue({ silent: true }));
+      }
+      if (sessionEmail && !isCustomerContext()) {
+        startStaffConfigRealtime(sb);
+        Promise.resolve().then(() => pullStaffCloudConfig(config, { silent: true }));
       }
       return hydrated;
     } catch (err) {
@@ -1543,6 +1883,7 @@ function createSupabaseAdapter(rawCfg) {
   }
 
   function teardownChannel() {
+    stopStaffConfigRealtime();
     if (realtimeChannel) {
       try {
         if (client && typeof client.removeChannel === "function") client.removeChannel(realtimeChannel);
@@ -1564,7 +1905,9 @@ function createSupabaseAdapter(rawCfg) {
   }
 
   function setAuthEmail(email) {
-    emitSyncStatus({ authEmail: String(email || "") });
+    const cleanEmail = String(email || "");
+    if (!cleanEmail) stopStaffConfigRealtime();
+    emitSyncStatus({ authEmail: cleanEmail });
   }
 
   return {
@@ -2114,11 +2457,15 @@ async function signInStaffBackend(email, password, cfg = readBackendConfig()) {
   if (activeBackendAdapter && activeBackendAdapter.provider === "supabase") {
     Promise.resolve().then(() => activeBackendAdapter.hydrate());
   }
+  const staffConfigRes = await pullStaffCloudConfig(cleanCfg, { silent: true, refreshModal: false });
   return {
     ok: true,
     email: userEmail,
     user: res?.data?.user || null,
-    session: res?.data?.session || null
+    session: res?.data?.session || null,
+    staffConfigSynced: Boolean(staffConfigRes?.ok && staffConfigRes?.found && (staffConfigRes.cloudinaryApplied || staffConfigRes.sheetsApplied)),
+    staffConfigFound: Boolean(staffConfigRes?.ok && staffConfigRes?.found),
+    staffConfigMissingTable: Boolean(staffConfigRes?.missingTable)
   };
 }
 
@@ -2135,6 +2482,11 @@ async function signOutStaffBackend(cfg = readBackendConfig()) {
       throw new Error(formatBackendError(err, "Staff sign-out failed"));
     }
   }
+  staffCloudConfigMeta.status = "unauthenticated";
+  staffCloudConfigMeta.syncedAt = null;
+  staffCloudConfigMeta.error = "";
+  staffCloudConfigMeta.hasCloudinary = false;
+  staffCloudConfigMeta.hasSheets = false;
   if (activeBackendAdapter && typeof activeBackendAdapter.setAuthEmail === "function") {
     activeBackendAdapter.setAuthEmail("");
   } else if (typeof DataStore === "object" && typeof DataStore.notifySyncStatus === "function") {
@@ -2257,11 +2609,20 @@ async function pushInitialSeedToBackend(state = readState(), cfg = readBackendCo
       }
     }
 
+    let staffConfigSynced = false;
+    const hasLocalCloud = typeof isCloudinaryConfigured === "function" && isCloudinaryConfigured();
+    const hasLocalSheets = typeof isSheetSyncConfigured === "function" && isSheetSyncConfigured();
+    if (hasLocalCloud || hasLocalSheets) {
+      const staffRes = await pushStaffCloudConfig({ section: "all" }, clean);
+      staffConfigSynced = Boolean(staffRes?.ok);
+    }
+
     return {
       ok: true,
       provider: "supabase",
       menuCount: menuRows.length,
-      tableCount: settingsRow.table_count
+      tableCount: settingsRow.table_count,
+      staffConfigSynced
     };
   }
 

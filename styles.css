@@ -1365,6 +1365,12 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .settings-divider { height: 1px; background: var(--line); margin: 4px 0; }
 .settings-alert { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 9px; font-size: .8125rem; font-weight: 600; }
 .settings-alert.is-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+.settings-alert.is-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+.settings-alert.is-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+.settings-alert.has-action { align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.settings-alert-body { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.settings-alert-body svg { flex: 0 0 auto; margin-top: 1px; }
+.settings-alert .button { flex: 0 0 auto; padding: 6px 10px; font-size: .78rem; }
 .settings-adapter-box, .settings-inline-card, .settings-status-card, .storage-card { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-subtle); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .settings-adapter-box, .storage-card { flex-direction: column; align-items: stretch; gap: 6px; }
 .settings-inline-card > div, .settings-status-card > div { min-width: 0; }

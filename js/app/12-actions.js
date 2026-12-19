@@ -1176,8 +1176,12 @@ const actionHandlers = {
           throw new Error(res.error || res.message || t("cloudErrAuthFailed"));
         }
         if (passInput) passInput.value = "";
-        showToast(t("toastCloudSignInOk", { email: res?.email || email }));
+        showToast(res?.staffConfigSynced
+          ? t("toastCloudSignInSynced", { email: res?.email || email })
+          : t("toastCloudSignInOk", { email: res?.email || email }));
         if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+        if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+        render();
         if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
           systemSettingsModal(readState(), "cloud");
         }
@@ -1215,6 +1219,38 @@ const actionHandlers = {
         showToast(t("toastCloudTestFail", { error: err?.message || t("cloudErrFailed") }));
         throw err;
       }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "pull-staff-cloud-config": async ({ value, button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof pullStaffCloudConfig !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const tab = value === "upload" ? "upload" : "sheets";
+    const run = async () => {
+      const res = await pullStaffCloudConfig(readBackendConfig(), { silent: true, refreshModal: false });
+      if (!res?.ok) {
+        if (res?.missingTable) {
+          showToast(t("toastStaffConfigMissingTable"));
+        } else {
+          showToast(t("toastStaffConfigPullFail", { error: res?.error || t("cloudErrFailed") }));
+        }
+      } else if (!res.found) {
+        showToast(t("toastStaffConfigPulledEmpty"));
+      } else {
+        showToast(t("toastStaffConfigPulledOk"));
+      }
+      if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      render();
+      if (dialog.open) systemSettingsModal(readState(), tab);
     };
     try {
       if (typeof withButtonLoading === "function" && button) {

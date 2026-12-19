@@ -297,14 +297,31 @@ function handleSettingsFormSubmit(event) {
       webAppUrlEl.focus?.();
       return;
     }
-    saveSheetConfig({
+    const savedSheets = saveSheetConfig({
       webAppUrl: form.get("webAppUrl"),
       secretToken: form.get("secretToken"),
       autoSync: form.has("autoSync")
     });
     render();
     systemSettingsModal(state, "sheets");
-    showToast(t("toastSettingsSaved"));
+    if (typeof isStaffBackendSignedIn === "function" && isStaffBackendSignedIn() && typeof pushStaffCloudConfig === "function") {
+      pushStaffCloudConfig({ section: "sheets", sheets: savedSheets }).then(res => {
+        if (res?.ok) {
+          showToast(t("toastStaffConfigSyncedCloud"));
+        } else if (res?.missingTable) {
+          showToast(t("toastStaffConfigMissingTable"));
+        } else if (res && !res.skipped) {
+          showToast(t("toastStaffConfigSyncFail", { error: res.error || t("cloudErrFailed") }));
+        } else {
+          showToast(t("toastSettingsSaved"));
+        }
+        if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
+          systemSettingsModal(readState(), "sheets");
+        }
+      });
+    } else {
+      showToast(t("toastSettingsSaved"));
+    }
     return;
   }
 
@@ -360,14 +377,31 @@ function handleSettingsFormSubmit(event) {
       signedEndpointEl.focus?.();
       return;
     }
-    saveCloudinaryConfig({
+    const savedCloud = saveCloudinaryConfig({
       cloudName: form.get("cloudName"),
       uploadPreset: form.get("uploadPreset"),
       folder: form.get("folder"),
       signedEndpoint: form.get("signedEndpoint")
     });
     systemSettingsModal(state, "upload");
-    showToast(t("toastSettingsSaved"));
+    if (typeof isStaffBackendSignedIn === "function" && isStaffBackendSignedIn() && typeof pushStaffCloudConfig === "function") {
+      pushStaffCloudConfig({ section: "cloudinary", cloudinary: savedCloud }).then(res => {
+        if (res?.ok) {
+          showToast(t("toastStaffConfigSyncedCloud"));
+        } else if (res?.missingTable) {
+          showToast(t("toastStaffConfigMissingTable"));
+        } else if (res && !res.skipped) {
+          showToast(t("toastStaffConfigSyncFail", { error: res.error || t("cloudErrFailed") }));
+        } else {
+          showToast(t("toastSettingsSaved"));
+        }
+        if (dialog.open && dialog.querySelector("#settings-upload-form")) {
+          systemSettingsModal(readState(), "upload");
+        }
+      });
+    } else {
+      showToast(t("toastSettingsSaved"));
+    }
   }
 }
 

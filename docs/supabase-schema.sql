@@ -13,7 +13,9 @@
 --         `public.create_customer_order(...)` which validates table bounds,
 --         menu availability, and authoritative server-side prices
 --   - `authenticated` (Counter / Staff logged in via Supabase Auth):
---       * Full SELECT / INSERT / UPDATE / DELETE on all 3 tables
+--       * Full SELECT / INSERT / UPDATE / DELETE on all 4 tables
+--       * Exclusive access to `pos_staff_config` (Google Sheets + Cloudinary credentials;
+--         `anon` has ZERO grants or policies on `pos_staff_config`)
 --
 -- IMPORTANT: Never place Supabase secret / admin keys in client-side code or GitHub Pages.
 -- ============================================================================
@@ -71,6 +73,15 @@ create table if not exists public.pos_orders (
   updated_at timestamptz not null default now()
 );
 
+-- 1.4 Staff-only private config (Google Sheets webhook/token & Cloudinary upload config)
+-- Strictly accessible to `authenticated` staff only; `anon` (customers) has ZERO access.
+create table if not exists public.pos_staff_config (
+  store_id text primary key default 'default',
+  cloudinary jsonb not null default '{}'::jsonb,
+  sheets jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 -- ----------------------------------------------------------------------------
 -- 2. INDEXES
 -- ----------------------------------------------------------------------------
@@ -117,6 +128,12 @@ create trigger trg_pos_orders_updated_at
   for each row
   execute function public.pos_set_updated_at();
 
+drop trigger if exists trg_pos_staff_config_updated_at on public.pos_staff_config;
+create trigger trg_pos_staff_config_updated_at
+  before update on public.pos_staff_config
+  for each row
+  execute function public.pos_set_updated_at();
+
 -- ----------------------------------------------------------------------------
 -- 4. ROW LEVEL SECURITY (RLS) & TABLE GRANTS
 -- ----------------------------------------------------------------------------
@@ -124,12 +141,14 @@ create trigger trg_pos_orders_updated_at
 alter table public.pos_settings enable row level security;
 alter table public.pos_menu_items enable row level security;
 alter table public.pos_orders enable row level security;
+alter table public.pos_staff_config enable row level security;
 
 -- Least-privilege SQL grants (defense in depth alongside RLS)
 revoke all on public.pos_settings, public.pos_menu_items, public.pos_orders from anon, authenticated;
+revoke all on public.pos_staff_config from public, anon, authenticated;
 
 grant select on public.pos_settings, public.pos_menu_items, public.pos_orders to anon;
-grant select, insert, update, delete on public.pos_settings, public.pos_menu_items, public.pos_orders to authenticated;
+grant select, insert, update, delete on public.pos_settings, public.pos_menu_items, public.pos_orders, public.pos_staff_config to authenticated;
 
 do $$
 declare
@@ -250,6 +269,36 @@ create policy pos_orders_auth_update
 drop policy if exists pos_orders_auth_delete on public.pos_orders;
 create policy pos_orders_auth_delete
   on public.pos_orders
+  for delete
+  to authenticated
+  using (true);
+
+-- 4.4 Policies for public.pos_staff_config (authenticated staff ONLY — no anon policies)
+drop policy if exists pos_staff_config_auth_select on public.pos_staff_config;
+create policy pos_staff_config_auth_select
+  on public.pos_staff_config
+  for select
+  to authenticated
+  using (true);
+
+drop policy if exists pos_staff_config_auth_insert on public.pos_staff_config;
+create policy pos_staff_config_auth_insert
+  on public.pos_staff_config
+  for insert
+  to authenticated
+  with check (true);
+
+drop policy if exists pos_staff_config_auth_update on public.pos_staff_config;
+create policy pos_staff_config_auth_update
+  on public.pos_staff_config
+  for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists pos_staff_config_auth_delete on public.pos_staff_config;
+create policy pos_staff_config_auth_delete
+  on public.pos_staff_config
   for delete
   to authenticated
   using (true);
@@ -543,6 +592,13 @@ begin
 
   begin
     alter publication supabase_realtime add table public.pos_orders;
+  exception
+    when duplicate_object then null;
+    when undefined_object then null;
+  end;
+
+  begin
+    alter publication supabase_realtime add table public.pos_staff_config;
   exception
     when duplicate_object then null;
     when undefined_object then null;

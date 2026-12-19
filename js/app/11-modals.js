@@ -324,6 +324,32 @@ function myOrders(state) {
   );
 }
 
+function renderStaffCloudSyncBanner(tab) {
+  if (typeof readBackendConfig !== "function" || typeof isBackendConfigured !== "function") return "";
+  const bCfg = readBackendConfig();
+  if (bCfg.provider !== "supabase" || !isBackendConfigured(bCfg)) return "";
+  const status = typeof DataStore?.getSyncStatus === "function" ? DataStore.getSyncStatus() : {};
+  const authEmail = String(status.authEmail || "").trim();
+  const meta = typeof getStaffCloudConfigMeta === "function" ? getStaffCloudConfigMeta() : {};
+
+  if (!authEmail) {
+    return `<div class="settings-alert is-info has-action">
+      <div class="settings-alert-body">${icon("cloud")}<span>${t("staffCloudConfigSignedOutBanner")}</span></div>
+      <button type="button" class="button secondary" data-action="settings-tab" data-value="cloud">${icon("lock")} ${t("staffCloudConfigOpenCloudBtn")}</button>
+    </div>`;
+  }
+  if (meta.status === "missing_table") {
+    return `<div class="settings-alert is-warn has-action">
+      <div class="settings-alert-body">${icon("alert")}<span>${t("staffCloudConfigMissingTableBanner")}</span></div>
+      <button type="button" class="button secondary" data-action="settings-tab" data-value="cloud">${icon("copy")} ${t("staffCloudConfigOpenCloudBtn")}</button>
+    </div>`;
+  }
+  return `<div class="settings-alert is-ok has-action">
+    <div class="settings-alert-body">${icon("check")}<span>${t("staffCloudConfigSignedInBanner", { email: escapeHtml(authEmail) })}</span></div>
+    <button type="button" class="button secondary" data-action="pull-staff-cloud-config" data-value="${escapeHtml(tab)}">${icon("sync")} ${t("staffCloudConfigPullBtn")}</button>
+  </div>`;
+}
+
 function systemSettingsModal(state, tab = ui.settingsTab) {
   const validTabs = ["general", "security", "voice", "sheets", "cloud", "upload", "data"];
   const activeTab = validTabs.includes(tab) ? tab : "general";
@@ -534,8 +560,10 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     const cfg = readSheetConfig();
     const pendingCount = getSheetQueueCount();
     const closedCount = state.orders.filter(o => o.status === "paid" || o.status === "void").length;
+    const staffCloudBanner = renderStaffCloudSyncBanner("sheets");
     pane = `<form id="settings-sheets-form" class="form settings-pane">
       <p class="settings-lead">${t("sheetsDesc")}</p>
+      ${staffCloudBanner}
       <label class="field">${t("sheetsUrlLabel")}
         <input type="url" name="webAppUrl" value="${escapeHtml(cfg.webAppUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
       </label>
@@ -704,8 +732,10 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     </form>`;
   } else if (activeTab === "upload") {
     const cfg = readCloudinaryConfig();
+    const staffCloudBanner = renderStaffCloudSyncBanner("upload");
     pane = `<form id="settings-upload-form" class="form settings-pane">
       <p class="settings-lead">${t("uploadSettingsDesc")}</p>
+      ${staffCloudBanner}
       <div class="form-grid">
         <label class="field">${t("uploadCloudNameLabel")}
           <input type="text" name="cloudName" value="${escapeHtml(cfg.cloudName)}" placeholder="e.g. demo-cloud">
