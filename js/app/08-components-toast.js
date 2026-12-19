@@ -133,6 +133,40 @@ function renderVoiceTogglePill() {
   return `<button type="button" data-voice-toggle-pill="1" class="status-icon-btn voice-pill ${cls}" data-action="toggle-voice" aria-pressed="${ariaPressed}" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon(glyph)}${dot}</button>`;
 }
 
+function renderUploadStatusBadge() {
+  const cfg = typeof readCloudinaryConfig === "function" ? readCloudinaryConfig() : {};
+  const ready = typeof isCloudinaryConfigured === "function" && isCloudinaryConfigured(cfg);
+  const uploading = Boolean(ui.uploadInProgress);
+  if (uploading) {
+    const tip = t("uploadPillUploading");
+    return `<button type="button" data-upload-status-pill="1" class="status-icon-btn upload-pill is-syncing" data-action="open-settings" data-value="upload" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("image")}<i class="pill-dot" aria-hidden="true"></i></button>`;
+  }
+  if (ready) {
+    const mode = cfg.signedEndpoint ? "Signed API" : "Cloudinary";
+    const tip = t("uploadPillReady", { mode });
+    return `<button type="button" data-upload-status-pill="1" class="status-icon-btn upload-pill is-ok" data-action="open-settings" data-value="upload" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("image")}<i class="pill-dot" aria-hidden="true"></i></button>`;
+  }
+  const tip = t("uploadPillNotReady");
+  return `<button type="button" data-upload-status-pill="1" class="status-icon-btn upload-pill is-off" data-action="open-settings" data-value="upload" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("image")}</button>`;
+}
+
+function refreshUploadStatusIndicators() {
+  if (typeof document === "undefined" || typeof renderUploadStatusBadge !== "function") return;
+  const markup = renderUploadStatusBadge();
+  document.querySelectorAll("[data-upload-status-pill]").forEach(pillEl => {
+    if (typeof document.createElement === "function" && typeof pillEl.replaceWith === "function") {
+      const temp = document.createElement("div");
+      temp.innerHTML = markup;
+      const nextPill = temp.firstElementChild;
+      if (nextPill) {
+        pillEl.replaceWith(nextPill);
+        return;
+      }
+    }
+    pillEl.outerHTML = markup;
+  });
+}
+
 function syncToastPosition(state = readState()) {
   const hasCustomerBar = Boolean(customerTable && getCart(state).length);
   const hasStaffMobileBar = Boolean(

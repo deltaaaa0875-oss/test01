@@ -1181,6 +1181,7 @@ const actionHandlers = {
           : t("toastCloudSignInOk", { email: res?.email || email }));
         if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
         if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+        if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
         render();
         if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
           systemSettingsModal(readState(), "cloud");
@@ -1249,6 +1250,7 @@ const actionHandlers = {
         showToast(t("toastStaffConfigPulledOk"));
       }
       if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
       render();
       if (dialog.open) systemSettingsModal(readState(), tab);
     };
@@ -1311,6 +1313,7 @@ const actionHandlers = {
     render();
     if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
     if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
     if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
     if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     systemSettingsModal(nextState, "data");

@@ -383,6 +383,7 @@ function handleSettingsFormSubmit(event) {
       folder: form.get("folder"),
       signedEndpoint: form.get("signedEndpoint")
     });
+    if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
     systemSettingsModal(state, "upload");
     if (typeof isStaffBackendSignedIn === "function" && isStaffBackendSignedIn() && typeof pushStaffCloudConfig === "function") {
       pushStaffCloudConfig({ section: "cloudinary", cloudinary: savedCloud }).then(res => {
@@ -530,6 +531,7 @@ async function handleImageFileChange(fileInput) {
   const previewMeta = dialog.querySelector("#menu-upload-meta");
 
   ui.uploadInProgress = true;
+  if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
   if (uploadBtn) {
     uploadBtn.disabled = true;
     uploadBtn.classList.add("is-loading");
@@ -571,6 +573,7 @@ async function handleImageFileChange(fileInput) {
     }
   } finally {
     ui.uploadInProgress = false;
+    if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
     if (uploadBtn) {
       uploadBtn.disabled = false;
       uploadBtn.classList.remove("is-loading");
@@ -595,6 +598,7 @@ async function handleImportSettingsFile(fileInput) {
     saveAndRender(result.state, t("toastSettingsImported"));
     if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
     if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
     if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
     if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     systemSettingsModal(result.state, "data");
@@ -629,6 +633,7 @@ async function handleImportJsonFile(fileInput) {
     if (appliedBackupConfig) {
       if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
       if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
       if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
       if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     }
@@ -764,7 +769,10 @@ function handleExternalStateSync(nextState) {
 
 // --- Bind listeners & start application ---
 
-dialog.addEventListener("close", () => { ui.uploadInProgress = false; });
+dialog.addEventListener("close", () => {
+  ui.uploadInProgress = false;
+  if (typeof refreshUploadStatusIndicators === "function") refreshUploadStatusIndicators();
+});
 dialog.addEventListener("click", handleDialogBackdropClick);
 document.addEventListener("click", handleClick);
 document.addEventListener("submit", handleFormSubmit);

@@ -80,6 +80,7 @@ function staffLayout(content, state = readState()) {
         <div class="mobile-header-actions">
           <div class="status-dock" role="group">
             ${renderVoiceTogglePill()}
+            ${renderUploadStatusBadge()}
             ${renderSheetSyncBadge()}
             ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
           </div>
@@ -108,6 +109,7 @@ function staffLayout(content, state = readState()) {
         <div class="top-actions">
           <div class="status-dock" role="group">
             ${renderVoiceTogglePill()}
+            ${renderUploadStatusBadge()}
             ${renderSheetSyncBadge()}
             ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
           </div>

@@ -309,6 +309,9 @@ function applyRemoteStaffConfigRow(row, { refreshModal = false } = {}) {
 
   const changed = cloudinaryApplied || sheetsApplied;
   if (!isCustomerContext()) {
+    if (cloudinaryApplied && typeof refreshUploadStatusIndicators === "function") {
+      refreshUploadStatusIndicators();
+    }
     if (sheetsApplied) {
       if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
       if (

@@ -1285,6 +1285,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 
 .status-icon-btn,
 .sync-pill,
+.upload-pill,
 .backend-pill {
   position: relative;
   display: inline-flex;
@@ -1309,6 +1310,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .status-icon-btn:hover:not(:disabled) { transform: translateY(-0.5px); }
 .status-icon-btn svg,
 .sync-pill svg,
+.upload-pill svg,
 .backend-pill svg { width: 16px; height: 16px; flex: none; }
 
 .status-icon-btn .pill-dot {
@@ -1344,6 +1346,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 }
 
 .sync-pill.is-ok,
+.upload-pill.is-ok,
 .backend-pill.is-realtime,
 .backend-pill.is-polling {
   background: #ecfdf3;
@@ -1351,17 +1354,21 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   color: #067647;
 }
 .sync-pill.is-ok:hover,
+.upload-pill.is-ok:hover,
 .backend-pill.is-realtime:hover,
 .backend-pill.is-polling:hover {
   background: #dcfce7;
   border-color: #86efac;
 }
 .sync-pill.is-ok .pill-dot,
+.upload-pill.is-ok .pill-dot,
 .backend-pill.is-realtime .pill-dot,
 .backend-pill.is-polling .pill-dot {
   background: #16a34a;
   animation: statusLivePulse 2.4s ease-in-out infinite;
 }
+.upload-pill.is-off { background: transparent; border-color: transparent; color: var(--muted); }
+.upload-pill.is-off:hover { background: #eef1f5; color: var(--ink); }
 
 .sync-pill.is-pending,
 .backend-pill.is-offline,
@@ -1375,6 +1382,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .backend-pill.is-pending .pill-dot { background: #d97706; }
 
 .sync-pill.is-syncing,
+.upload-pill.is-syncing,
 .backend-pill.is-syncing,
 .backend-pill.is-connecting {
   background: #eff8ff;
@@ -1383,6 +1391,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   animation: voicePulse 1.4s ease-in-out infinite;
 }
 .sync-pill.is-syncing .pill-dot,
+.upload-pill.is-syncing .pill-dot,
 .backend-pill.is-syncing .pill-dot,
 .backend-pill.is-connecting .pill-dot { background: #2563eb; }
 .backend-pill.is-syncing .pill-count { background: #2563eb; }
