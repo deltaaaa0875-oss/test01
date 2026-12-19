@@ -68,6 +68,10 @@ function adjustStaffCartLine(state, lineId, delta) {
     const body = dialog.querySelector(".dialog-body");
     if (body) body.scrollTop = scrollTop;
   }
+  const stepperStrong = (inDialog ? dialog : app)
+    .querySelector(`[data-action="staff-line-plus"][data-value="${lineId}"]`)
+    ?.closest?.(".stepper")?.querySelector?.("strong");
+  if (typeof bumpElement === "function" && stepperStrong) bumpElement(stepperStrong);
 }
 
 function adjustCustomerCartLine(state, lineId, action, delta) {
@@ -86,12 +90,40 @@ function adjustCustomerCartLine(state, lineId, action, delta) {
   });
   const controls = [...dialog.querySelectorAll("[data-value]")];
   const replacement = controls.find(control => control.dataset.value === lineId && control.dataset.action === action);
+  const stepperStrong = replacement?.closest?.(".stepper")?.querySelector?.("strong");
+  if (typeof bumpElement === "function" && stepperStrong) bumpElement(stepperStrong);
   (replacement || dialog.querySelector("[data-action=close]"))?.focus({ preventScroll: true });
+}
+
+function schedulePinLockoutTick() {
+  clearTimeout(ui.pinLockTimer);
+  if (customerTable || invalidTable || isStaffUnlocked()) return;
+  const remaining = ui.pinLockoutUntil - Date.now();
+  if (remaining <= 0) {
+    if (ui.pinLockoutUntil > 0) {
+      ui.pinLockoutUntil = 0;
+      ui.pinError = "";
+      savePinLockState(ui.pinAttempts, 0);
+      render();
+    }
+    return;
+  }
+  ui.pinLockTimer = setTimeout(() => {
+    if (ui.pinLockoutUntil <= Date.now()) {
+      ui.pinLockoutUntil = 0;
+      ui.pinError = "";
+      savePinLockState(ui.pinAttempts, 0);
+    }
+    render();
+    schedulePinLockoutTick();
+  }, Math.min(1000, remaining + 20));
 }
 
 function handleUndoAction(state) {
   const undo = ui.pendingUndo;
   if (!undo) return;
+  ui.pendingUndo = null;
+  clearTimeout(ui.toastTimer);
 
   if (undo.type === "remove-item") {
     const { orderId, itemIdx, itemRef, itemName: fallbackName, table } = undo;
@@ -130,6 +162,17 @@ function handleUndoAction(state) {
     return;
   }
 
+  if (undo.type === "delete-menu") {
+    if (!undo.item || state.menu.some(entry => entry.id === undo.item.id)) {
+      showToast(t("toastCannotRestoreMenu"));
+      return;
+    }
+    const insertAt = Math.max(0, Math.min(Number(undo.index) || 0, state.menu.length));
+    state.menu.splice(insertAt, 0, undo.item);
+    saveAndRender(state, t("toastRestoredMenu", { name: itemName(undo.item) }));
+    return;
+  }
+
   const { id, previous, status, revision } = undo;
   const order = state.orders.find(entry => entry.id === id);
   if (!order || order.status !== status || order.statusRevision !== revision) {
@@ -151,7 +194,12 @@ const actionHandlers = {
   "set-lang": ({ value }) => {
     if (setLang(value)) {
       render();
-      app.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      if (dialog.open && dialog.querySelector(".settings-pane")) {
+        systemSettingsModal(readState(), ui.settingsTab);
+        dialog.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      } else {
+        app.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      }
     }
   },
   "page": ({ value }) => {
@@ -170,9 +218,10 @@ const actionHandlers = {
     else qrModal();
   },
   "qr": () => qrModal(),
-  "copy": async ({ value }) => {
+  "copy": async ({ value, button }) => {
     try {
       await navigator.clipboard.writeText(tableLink(value));
+      if (typeof flashCopySuccess === "function" && button) flashCopySuccess(button);
       showToast(t("toastLinkCopied"));
     } catch {
       modal(
@@ -237,14 +286,18 @@ const actionHandlers = {
     order.voidedAt = now;
     order.status = "void";
     dialog.close();
+    const voidedOrderId = order.id;
     saveAndRender(state, t("toastCancelledOrder", { no: orderNo(order.id) }), {
       type: "void-order",
       orderId: order.id,
       previousStatus,
       newlyVoidedIdx,
-      table: order.table
+      table: order.table,
+      onCommit: () => {
+        const latest = readState().orders.find(entry => entry.id === voidedOrderId && entry.status === "void");
+        if (latest) enqueueOrderForSheetSync(latest);
+      }
     });
-    enqueueOrderForSheetSync(order);
   },
   "ask-remove-item": ({ state, value }) => {
     const [orderIdStr, itemIdxStr] = String(value).split(":");
@@ -269,14 +322,18 @@ const actionHandlers = {
       order.voidedStage = previousStatus;
       order.voidedAt = Date.now();
       order.status = "void";
+      const voidedOrderId = order.id;
       saveAndRender(state, t("toastCancelledOrder", { no: orderNo(order.id) }), {
         type: "void-order",
         orderId: order.id,
         previousStatus,
         newlyVoidedIdx: [itemIdx],
-        table: order.table
+        table: order.table,
+        onCommit: () => {
+          const latest = readState().orders.find(entry => entry.id === voidedOrderId && entry.status === "void");
+          if (latest) enqueueOrderForSheetSync(latest);
+        }
       });
-      enqueueOrderForSheetSync(order);
     } else {
       saveAndRender(state, t("toastRemovedItem", { name: itemName(targetItem), no: orderNo(order.id) }), {
         type: "remove-item",
@@ -307,6 +364,7 @@ const actionHandlers = {
       showToast(t("toastOrdersChangedRecheck"));
       return;
     }
+    const paidTotal = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
     const paidAt = Date.now();
     orders.forEach(order => {
       order.status = "paid";
@@ -316,6 +374,7 @@ const actionHandlers = {
     dialog.close();
     ui.viewingTable = null;
     saveAndRender(state, t("toastPaidAndClosed", { method: tPayMethod(ui.selectedPayMethod).label, table }));
+    announcePaymentIfEnabled(table, paidTotal, ui.selectedPayMethod);
     orders.forEach(order => enqueueOrderForSheetSync(order, { flush: false }));
     Promise.resolve().then(() => flushSheetQueue());
   },
@@ -324,24 +383,48 @@ const actionHandlers = {
   "edit": ({ state, value }) => {
     editModal(state.menu.find(item => item.id === value));
   },
-  "delete-menu": ({ state, value, button }) => {
-    if (button.dataset.confirm !== "yes") {
-      button.dataset.confirm = "yes";
-      button.classList.add("danger-solid");
-      button.innerHTML = `${icon("trash")} ${t("confirmDeleteMenuBtn")}`;
+  "delete-menu": ({ state, value, button, confirmed = false }) => {
+    if (!confirmed && button?.dataset?.confirm !== "yes") {
+      if (button) {
+        button.dataset.confirm = "yes";
+        button.classList.add("danger-solid");
+        button.innerHTML = `${icon("trash")} ${t("confirmDeleteMenuBtn")}`;
+      }
       return;
     }
     const index = state.menu.findIndex(item => item.id === value);
     if (index === -1) return;
     const [removed] = state.menu.splice(index, 1);
+    const undoPayload = { type: "delete-menu", item: structuredClone(removed), index };
     dialog.close();
-    saveAndRender(state, t("toastDeletedMenu", { name: itemName(removed) }));
+    saveAndRender(state, t("toastDeletedMenu", { name: itemName(removed) }), undoPayload);
   },
-  "availability": ({ state, value }) => {
+  "availability": ({ state, value, button }) => {
     const item = state.menu.find(entry => entry.id === value);
     if (!item) return;
+    const applySwitchUI = () => {
+      if (!button) return;
+      button.setAttribute("aria-checked", String(item.available));
+      const label = button.querySelector("span:last-child");
+      if (label) label.textContent = item.available ? t("availOn") : t("availOff");
+      button.closest(".menu-card, .menu-row")?.classList.toggle("is-unavailable", !item.available);
+    };
     item.available = !item.available;
-    saveAndRender(state, item.available ? t("toastMenuAvailOn") : t("toastMenuAvailOff"));
+    applySwitchUI();
+    let saved = false;
+    try {
+      saved = saveState(state);
+    } catch {
+      saved = false;
+    }
+    storageAvailable = saved;
+    if (!saved) {
+      item.available = !item.available;
+      applySwitchUI();
+      showToast((item.available ? t("toastMenuAvailOn") : t("toastMenuAvailOff")) + t("sessionOnlySuffix"));
+      return;
+    }
+    showToast(item.available ? t("toastMenuAvailOn") : t("toastMenuAvailOff"));
   },
   "pick-upload-photo": () => {
     if (ui.uploadInProgress) return;
@@ -451,6 +534,20 @@ const actionHandlers = {
   "staff-edit-line": ({ state, value }) => editCartLineDraft(state, value, "staff"),
   "staff-line-plus": ({ state, value }) => adjustStaffCartLine(state, value, +1),
   "staff-line-minus": ({ state, value }) => adjustStaffCartLine(state, value, -1),
+  "staff-line-remove": ({ state, value }) => {
+    const before = ui.staffCart.length;
+    ui.staffCart = ui.staffCart.filter(entry => entry.lineId !== value);
+    if (ui.staffCart.length === before) return;
+    const inDialog = dialog.open && Boolean(dialog.querySelector(".cart-list"));
+    const scrollTop = dialog.querySelector(".dialog-body")?.scrollTop || 0;
+    persistStaffCart();
+    render();
+    if (inDialog) {
+      staffCartModal(state);
+      const body = dialog.querySelector(".dialog-body");
+      if (body) body.scrollTop = scrollTop;
+    }
+  },
   "staff-submit-order": ({ state }) => {
     const chosen = getStaffCart(state);
     if (chosen.length !== ui.staffCart.length) {
@@ -466,7 +563,8 @@ const actionHandlers = {
     if (!chosen.length) return;
     const items = buildOrderItems(chosen);
     const id = state.nextId++;
-    state.orders.push({ id, table: ui.staffOrderTable, status: "new", items, createdAt: Date.now() });
+    const newOrder = { id, table: ui.staffOrderTable, status: "new", items, createdAt: Date.now() };
+    state.orders.push(newOrder);
     ui.staffCart = [];
     persistStaffCart();
     if (dialog.open) dialog.close();
@@ -474,6 +572,8 @@ const actionHandlers = {
     ui.viewingTable = ui.staffOrderTable;
     ui.page = "counter";
     saveAndRender(state, t("toastStaffOrderSent", { no: orderNo(id), table: ui.staffOrderTable }));
+    syncKnownOrderIds(state);
+    announceOrderIfEnabled(newOrder, "staff");
     window.scrollTo(0, 0);
   },
 
@@ -511,6 +611,8 @@ const actionHandlers = {
       ui.draftItem.qty = Math.min(99, ui.draftItem.qty + 1);
       itemModal(state);
     });
+    const stepperStrong = dialog.querySelector(".item-modal-footer .stepper strong");
+    if (typeof bumpElement === "function" && stepperStrong) bumpElement(stepperStrong);
   },
   "draft-minus": ({ state }) => {
     if (!ui.draftItem) return;
@@ -518,6 +620,8 @@ const actionHandlers = {
       ui.draftItem.qty = Math.max(1, ui.draftItem.qty - 1);
       itemModal(state);
     });
+    const stepperStrong = dialog.querySelector(".item-modal-footer .stepper strong");
+    if (typeof bumpElement === "function" && stepperStrong) bumpElement(stepperStrong);
   },
   "draft-confirm": ({ state }) => {
     const draft = ui.draftItem;
@@ -580,6 +684,20 @@ const actionHandlers = {
   },
   "line-plus": ({ state, value, action }) => adjustCustomerCartLine(state, value, action, +1),
   "line-minus": ({ state, value, action }) => adjustCustomerCartLine(state, value, action, -1),
+  "line-remove": ({ state, value }) => {
+    const before = ui.cart.length;
+    ui.cart = ui.cart.filter(entry => entry.lineId !== value);
+    if (ui.cart.length === before) return;
+    const inDialog = dialog.open && Boolean(dialog.querySelector(".cart-list"));
+    const scrollTop = dialog.querySelector(".dialog-body")?.scrollTop || 0;
+    persistCart();
+    render();
+    if (inDialog) {
+      cartModal(state);
+      const body = dialog.querySelector(".dialog-body");
+      if (body) body.scrollTop = scrollTop;
+    }
+  },
   "cart": ({ state }) => cartModal(state),
   "my-orders": ({ state }) => {
     myOrders(state);
@@ -650,11 +768,15 @@ const actionHandlers = {
     }
     if (ui.pinBuffer.length < 4) return;
     if (verifyStaffPin(ui.pinBuffer)) {
+      clearTimeout(ui.pinLockTimer);
       setStaffUnlocked(true);
       ui.pinBuffer = "";
       ui.pinError = "";
       ui.pinAttempts = 0;
       ui.pinLockoutUntil = 0;
+      savePinLockState(0, 0);
+      unlockVoiceAudio();
+      syncKnownOrderIds(readState());
       render();
       showToast(t("toastPinUnlocked"));
       Promise.resolve().then(() => flushSheetQueue());
@@ -665,13 +787,17 @@ const actionHandlers = {
         ui.pinLockoutUntil = now + PIN_LOCKOUT_MS;
         ui.pinAttempts = 0;
         ui.pinError = t("pinLockoutMsg", { seconds: Math.ceil(PIN_LOCKOUT_MS / 1000) });
+        savePinLockState(0, ui.pinLockoutUntil);
+        schedulePinLockoutTick();
       } else {
         ui.pinError = t("pinWrongMsg", { remaining: PIN_MAX_ATTEMPTS - ui.pinAttempts });
+        savePinLockState(ui.pinAttempts, 0);
       }
       render();
     }
   },
   "lock-staff": () => {
+    stopVoiceAnnouncement();
     if (dialog.open) dialog.close();
     setStaffUnlocked(false);
     ui.pinBuffer = "";
@@ -690,10 +816,11 @@ const actionHandlers = {
   "settings-tab": ({ state, value }) => {
     systemSettingsModal(state, value);
   },
-  "copy-pin-hash": async () => {
+  "copy-pin-hash": async ({ button }) => {
     const snippet = `const STAFF_DEFAULT_PIN_HASH = "${getActivePinHash()}";`;
     try {
       await navigator.clipboard.writeText(snippet);
+      if (typeof flashCopySuccess === "function" && button) flashCopySuccess(button);
       showToast(t("toastPinHashCopied"));
     } catch {
       modal(
@@ -704,57 +831,90 @@ const actionHandlers = {
       document.querySelector("#copy-link")?.select?.();
     }
   },
-  "test-sheets": async () => {
+  "test-sheets": async ({ button }) => {
     const form = dialog.querySelector("#settings-sheets-form");
     const cfg = form ? {
       webAppUrl: String(new FormData(form).get("webAppUrl") || "").trim(),
       secretToken: String(new FormData(form).get("secretToken") || "").trim(),
       autoSync: new FormData(form).has("autoSync")
     } : readSheetConfig();
-    const statusEl = dialog.querySelector("#sheets-status-text");
-    if (statusEl) statusEl.textContent = t("sheetsTestingStatus");
+    const run = async () => {
+      const statusEl = dialog.querySelector("#sheets-status-text");
+      if (statusEl) statusEl.textContent = t("sheetsTestingStatus");
+      try {
+        const res = await testSheetWebhookConnection(cfg);
+        saveSheetConfig(cfg);
+        showToast(t("toastSheetsTestOk", { name: res.spreadsheet || "Google Sheets" }));
+        systemSettingsModal(readState(), "sheets");
+      } catch (err) {
+        const msg = err?.message || t("sheetsErrFailed");
+        ui.sheetLastError = msg;
+        showToast(t("toastSheetsTestFail", { error: msg }));
+        systemSettingsModal(readState(), "sheets");
+        throw err;
+      }
+    };
     try {
-      const res = await testSheetWebhookConnection(cfg);
-      saveSheetConfig(cfg);
-      showToast(t("toastSheetsTestOk", { name: res.spreadsheet || "Google Sheets" }));
-      systemSettingsModal(readState(), "sheets");
-    } catch (err) {
-      const msg = err?.message || t("sheetsErrFailed");
-      ui.sheetLastError = msg;
-      showToast(t("toastSheetsTestFail", { error: msg }));
-      systemSettingsModal(readState(), "sheets");
-    }
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
   },
-  "flush-sheets": async () => {
+  "flush-sheets": async ({ button }) => {
+    const run = async () => {
+      try {
+        const result = await flushSheetQueue({ silent: false });
+        showToast(t("toastSheetsFlushed", { count: result.synced }));
+      } catch (err) {
+        showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
+        throw err;
+      } finally {
+        if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
+          systemSettingsModal(readState(), "sheets");
+        }
+      }
+    };
     try {
-      const result = await flushSheetQueue({ silent: false });
-      showToast(t("toastSheetsFlushed", { count: result.synced }));
-    } catch (err) {
-      showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
-    }
-    if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
-      systemSettingsModal(readState(), "sheets");
-    }
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
   },
-  "sync-all-sheets": async ({ state }) => {
+  "sync-all-sheets": async ({ state, button }) => {
     if (!isSheetSyncConfigured()) {
       showToast(t("sheetsErrNoUrl"));
       return;
     }
-    enqueueAllClosedOrdersForSheetSync(state);
+    const run = async () => {
+      enqueueAllClosedOrdersForSheetSync(state);
+      try {
+        const result = await flushSheetQueue({ silent: false });
+        showToast(t("toastSheetsBatchDone", { synced: result.synced, skipped: result.skipped || 0 }));
+      } catch (err) {
+        showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
+        throw err;
+      } finally {
+        if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
+          systemSettingsModal(readState(), "sheets");
+        }
+      }
+    };
     try {
-      const result = await flushSheetQueue({ silent: false });
-      showToast(t("toastSheetsBatchDone", { synced: result.synced, skipped: result.skipped || 0 }));
-    } catch (err) {
-      showToast(t("toastSheetsTestFail", { error: err?.message || t("sheetsErrFailed") }));
-    }
-    if (dialog.open && dialog.querySelector("#settings-sheets-form")) {
-      systemSettingsModal(readState(), "sheets");
-    }
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
   },
-  "copy-apps-script": async () => {
+  "copy-apps-script": async ({ button }) => {
     try {
       await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_TEMPLATE);
+      if (typeof flashCopySuccess === "function" && button) flashCopySuccess(button);
       showToast(t("toastScriptCopied"));
     } catch {
       modal(
@@ -764,6 +924,60 @@ const actionHandlers = {
       );
       document.querySelector("#copy-script")?.select?.();
     }
+  },
+  "export-site-config": ({ state }) => {
+    const includeMenuEl = dialog.querySelector("#site-config-include-menu");
+    const includeSecretsEl = dialog.querySelector("#site-config-include-secrets");
+    const includeMenu = includeMenuEl ? includeMenuEl.checked : true;
+    const includeSecrets = includeSecretsEl ? includeSecretsEl.checked : false;
+    const content = buildSiteConfigJs(state, { includeSecrets, includeMenu, productionMode: true });
+    downloadTextFile("site-config.js", content, "text/javascript;charset=utf-8");
+    showToast(t("toastSiteConfigDownloaded"));
+  },
+  "copy-site-config": async ({ state, button }) => {
+    const includeMenuEl = dialog.querySelector("#site-config-include-menu");
+    const includeSecretsEl = dialog.querySelector("#site-config-include-secrets");
+    const includeMenu = includeMenuEl ? includeMenuEl.checked : true;
+    const includeSecrets = includeSecretsEl ? includeSecretsEl.checked : false;
+    const content = buildSiteConfigJs(state, { includeSecrets, includeMenu, productionMode: true });
+    try {
+      await navigator.clipboard.writeText(content);
+      if (typeof flashCopySuccess === "function" && button) flashCopySuccess(button);
+      showToast(t("toastSiteConfigCopied"));
+    } catch {
+      modal(
+        t("siteConfigCardTitle"),
+        `<label class="field">${t("siteConfigCardDesc")}<textarea readonly rows="12" id="copy-site-config-text">${escapeHtml(content)}</textarea></label>`,
+        false
+      );
+      document.querySelector("#copy-site-config-text")?.select?.();
+    }
+  },
+  "export-settings-json": ({ state }) => {
+    const filename = `pos-settings-${todayKey()}.json`;
+    downloadTextFile(filename, serializeSettingsJson(state, { includeSecrets: true, includeMenu: false }), "application/json;charset=utf-8");
+    showToast(t("toastSettingsExported"));
+  },
+  "trigger-import-settings": () => {
+    const input = dialog.querySelector("#import-settings-file");
+    if (input) {
+      input.value = "";
+      input.click();
+    }
+  },
+  "reset-local-settings": ({ state, button, confirmed = false }) => {
+    if (!confirmed && button?.dataset?.confirm !== "yes") return;
+    resetLocalSettingOverrides(state);
+    const nextState = readState();
+    const ids = getTableIds(nextState);
+    if (!ids.includes(ui.selected)) ui.selected = ids[0];
+    if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+    if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+    render();
+    if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
+    if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    systemSettingsModal(nextState, "data");
+    showToast(t("toastLocalSettingsReset"));
   },
   "export-json": ({ state }) => {
     const filename = `pos-backup-${todayKey()}.json`;
@@ -782,12 +996,14 @@ const actionHandlers = {
       input.click();
     }
   },
-  "archive-orders": ({ state, value, button }) => {
+  "archive-orders": ({ state, value, button, confirmed = false }) => {
     const days = Math.max(1, Number(value) || 30);
-    if (button.dataset.confirm !== "yes") {
-      button.dataset.confirm = "yes";
-      button.classList.add("danger-solid");
-      button.innerHTML = `${icon("archive")} ${t("confirmArchiveBtn", { days })}`;
+    if (!confirmed && button?.dataset?.confirm !== "yes") {
+      if (button) {
+        button.dataset.confirm = "yes";
+        button.classList.add("danger-solid");
+        button.innerHTML = `${icon("archive")} ${t("confirmArchiveBtn", { days })}`;
+      }
       return;
     }
     const { archivedOrders, count } = archiveOldOrders(state, days);
@@ -803,6 +1019,100 @@ const actionHandlers = {
     );
     saveAndRender(state, t("toastArchivedOrders", { count }));
     systemSettingsModal(state, "data");
+  },
+
+  // === Counter Voice Announcer ===
+  "toggle-voice": () => {
+    if (!isVoiceSupported()) {
+      showToast(t("toastVoiceUnsupported"));
+      return;
+    }
+    unlockVoiceAudio();
+    if (ui.voiceSpeaking) {
+      stopVoiceAnnouncement();
+      showToast(t("toastVoiceStopped"));
+      return;
+    }
+    const cfg = readVoiceConfig();
+    const candidate = { ...cfg, enabled: !cfg.enabled };
+    const next = saveVoiceConfig(candidate) || candidate;
+    if (next.enabled && next.chime) playVoiceChime(next.volume);
+    refreshVoiceIndicators();
+    showToast(next.enabled ? t("toastVoiceOn") : t("toastVoiceOff"));
+  },
+  "speak-order": ({ state, value }) => {
+    if (!isVoiceSupported()) {
+      showToast(t("toastVoiceUnsupported"));
+      return;
+    }
+    unlockVoiceAudio();
+    const order = findActiveOrder(state, value);
+    if (order) announceOrderIfEnabled(order, "manual");
+  },
+  "test-neural-server": async ({ button }) => {
+    const form = dialog.querySelector("#settings-voice-form");
+    const endpoint = form
+      ? String(new FormData(form).get("neuralEndpoint") || "").trim()
+      : readVoiceConfig().neuralEndpoint;
+    const run = async () => {
+      try {
+        await testNeuralVoiceServer(endpoint);
+        showToast(t("toastVoiceNeuralOk"));
+      } catch (err) {
+        showToast(t("toastVoiceNeuralFail", { error: err?.message || "offline" }));
+        throw err;
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "test-voice": () => {
+    const form = dialog.querySelector("#settings-voice-form");
+    const saved = readVoiceConfig();
+    let cfg;
+    if (form) {
+      const fd = new FormData(form);
+      const rawEngine = String(fd.get("engine") || "");
+      const engine = ["neural", "browser", "gemini"].includes(rawEngine) ? rawEngine : "neural";
+      const rawRate = Number(fd.get("rate"));
+      const rawPitch = Number(fd.get("pitch"));
+      const rawVolume = Number(fd.get("volume"));
+      cfg = {
+        ...saved,
+        engine,
+        neuralEndpoint: String(fd.get("neuralEndpoint") ?? "").trim(),
+        neuralVoice: String(fd.get("neuralVoice") || saved.neuralVoice),
+        enabled: true,
+        chime: fd.has("chime"),
+        autoNewOrder: fd.has("autoNewOrder"),
+        autoStaffOrder: fd.has("autoStaffOrder"),
+        autoPayment: fd.has("autoPayment"),
+        detailLevel: String(fd.get("detailLevel") || saved.detailLevel),
+        langMode: String(fd.get("langMode") || saved.langMode),
+        voiceURI: String(fd.get("voiceURI") || ""),
+        repeat: Number(fd.get("repeat")) || 1,
+        rate: Number.isFinite(rawRate) ? rawRate : saved.rate,
+        pitch: Number.isFinite(rawPitch) ? rawPitch : saved.pitch,
+        volume: Number.isFinite(rawVolume) ? rawVolume : saved.volume,
+        geminiApiKey: String(fd.get("geminiApiKey") || "").trim(),
+        geminiModel: fd.get("geminiModel") === "gemini-3.8-flash-tts" ? "gemini-3.8-flash-tts" : "gemini-3.8-flash-lite-tts",
+        geminiVoice: String(fd.get("geminiVoice") || saved.geminiVoice)
+      };
+    } else {
+      cfg = { ...saved, enabled: true };
+    }
+    if (!isVoiceEngineAvailable(cfg)) {
+      showToast(t("toastVoiceUnsupported"));
+      return;
+    }
+    unlockVoiceAudio();
+    previewVoiceSample(cfg);
+    showToast(t("toastVoiceTesting"));
   },
 
   // === Toast & Undo ===

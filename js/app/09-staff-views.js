@@ -71,7 +71,16 @@ function staffLayout(content, state = readState()) {
 
   return `<div class="staff-layout">
     <aside class="sidebar">
-      <div class="brand">${renderLogo()}</div>
+      <div class="sidebar-top-row">
+        <div class="brand">${renderLogo()}</div>
+        <div class="mobile-header-actions">
+          ${renderVoiceTogglePill()}
+          ${renderSheetSyncBadge()}
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="qr" aria-label="${escapeHtml(t("orderQr"))}" title="${escapeHtml(t("orderQr"))}">${icon("qr")}</button>
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}" title="${escapeHtml(t("settingsBtn"))}">${icon("settings")}</button>
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="lock-staff" aria-label="${escapeHtml(t("lockPosAria"))}" title="${escapeHtml(t("lockPosAria"))}">${icon("lock")}</button>
+        </div>
+      </div>
       <div class="sidebar-body">
         <p class="nav-label">${t("storeManage")}</p>
         <nav aria-label="${t("storeManage")}">${nav}</nav>
@@ -90,11 +99,12 @@ function staffLayout(content, state = readState()) {
       <header class="topbar">
         <div class="breadcrumb"><span>${t("posBreadcrumb")}</span>${icon("chevron")}${breadcrumbEnd}</div>
         <div class="top-actions">
+          ${renderVoiceTogglePill()}
           ${renderSheetSyncBadge()}
           ${langSwitcher("staff-lang")}
           <button class="button secondary top-settings" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}">${icon("settings")}<span>${t("settingsShort")}</span></button>
           <button class="button secondary top-customer" data-action="customer" aria-label="${t("viewCustomerPage")}">${icon("phone")}<span>${t("customerPageShort")}</span></button>
-          <button class="button secondary top-qr" data-action="qr">${icon("qr")}<span>${t("orderQr")}</span></button>
+          <button class="button secondary top-qr" data-action="qr" aria-label="${escapeHtml(t("orderQr"))}" title="${escapeHtml(t("orderQr"))}">${icon("qr")}<span>${t("orderQr")}</span></button>
           <button class="icon-button top-lock" data-action="lock-staff" aria-label="${escapeHtml(t("lockPosAria"))}" title="${escapeHtml(t("lockPosAria"))}">${icon("lock")}</button>
         </div>
       </header>
@@ -106,9 +116,9 @@ function staffLayout(content, state = readState()) {
 // --- 9.2 Counter Overview & Table Detail ---
 
 function counterView(state) {
-  if (ui.viewingTable) return tableDetailView(state, ui.viewingTable);
-
   const ids = getTableIds(state);
+  if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+  if (ui.viewingTable) return tableDetailView(state, ui.viewingTable);
   const orders = active(state);
   const tables = ids.map(id => {
     const list = tableOrders(state, id);
@@ -149,7 +159,7 @@ function counterView(state) {
       ${stats.map(([glyph, label, amount, suffix, tone]) => `
         <div class="stat">
           <span class="stat-icon ${tone}">${icon(glyph)}</span>
-          <div><p>${label}</p><strong>${amount}</strong><small>${suffix}</small></div>
+          <div><p>${label}</p><strong${glyph === "receipt" ? ' data-badge-key="newOrders"' : ""}>${amount}</strong><small>${suffix}</small></div>
         </div>`).join("")}
     </section>
     <section class="floor">
@@ -179,7 +189,7 @@ function counterView(state) {
 function tableDetailView(state, tableId) {
   const orders = tableOrders(state, tableId);
   const status = tableStatus(orders);
-  const amount = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const amount = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
   const totalDishes = orders.reduce((sum, order) => sum + activeItemCount(order.items), 0);
   const unserved = orders.filter(order => order.status !== "served").length;
 
@@ -195,7 +205,7 @@ function tableDetailView(state, tableId) {
 
     const dishCards = order.items.map((item, itemIdx) => {
       const displayName = itemName(item);
-      return `<div class="visual-dish-card${item.takeaway && !item.voided ? " is-takeaway-card" : ""}${item.voided ? " is-voided-card" : ""}">
+      const cardHtml = `<div class="visual-dish-card${item.takeaway && !item.voided ? " is-takeaway-card" : ""}${item.voided ? " is-voided-card" : ""}">
         <div class="visual-dish-media">
           ${photo(item, "visual-dish-photo", state)}
           <span class="dish-qty-pill" aria-label="${escapeHtml(t("qtyAria", { qty: item.qty }))}">×${item.qty}</span>
@@ -216,7 +226,11 @@ function tableDetailView(state, tableId) {
           ${item.note && !item.voided ? `<div class="visual-note-box">${icon("note")}<span><strong>${t("notePrefix")}</strong> ${escapeHtml(itemNoteText(item.note))}</span></div>` : ""}
         </div>
       </div>`;
+      if (item.voided) return cardHtml;
+      return `<div class="swipe-wrap"><div class="swipe-surface">${cardHtml}</div><div class="swipe-tray"><button type="button" class="swipe-action-btn is-delete" data-action="ask-remove-item" data-value="${order.id}:${itemIdx}" aria-label="${escapeHtml(t("removeItemAria", { name: displayName }))}">${icon("trash")}<span>${t("swipeDeleteBtn")}</span></button></div></div>`;
     }).join("");
+
+    const isSpeakingThis = Boolean(ui.voiceSpeaking && ui.voiceSpeakingOrderId === order.id);
 
     const ticketActions = next
       ? `<button class="button order-step order-step-lg ${stepTone}" data-action="advance" data-value="${order.id}">${icon("check")}<span>${next}</span></button>`
@@ -236,6 +250,7 @@ function tableDetailView(state, tableId) {
       <div class="visual-dish-list">${dishCards}</div>
       <div class="visual-ticket-actions">
         ${ticketActions}
+        <button type="button" class="button secondary order-speak-lg${isSpeakingThis ? " is-speaking" : ""}" data-action="speak-order" data-value="${order.id}" aria-pressed="${isSpeakingThis}" aria-label="${escapeHtml(t("speakOrderAria", { no }))}" title="${escapeHtml(isSpeakingThis ? t("stopSpeakOrderBtn") : t("speakOrderBtn"))}" ${!isVoiceSupported() ? "disabled" : ""}>${icon("volume")}<span>${isSpeakingThis ? t("stopSpeakOrderBtn") : t("speakOrderBtn")}</span></button>
         <button class="button danger-ghost order-cancel-lg" data-action="ask-cancel-order" data-value="${order.id}" aria-label="${escapeHtml(t("cancelOrderAria", { no }))}" title="${escapeHtml(t("cancelEntireOrderTitle"))}">${icon("trash")}</button>
       </div>
     </article>`;

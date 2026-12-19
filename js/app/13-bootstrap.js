@@ -12,6 +12,9 @@ const staffPageViews = {
 
 function render() {
   const state = readState();
+  if (document.body?.dataset) {
+    document.body.dataset.view = (customerTable || invalidTable) ? "customer" : "staff";
+  }
   const focused = document.activeElement;
   const inApp = Boolean(focused && focused.closest?.("#app"));
   const focusedAction = inApp ? focused.dataset?.action : null;
@@ -29,6 +32,9 @@ function render() {
       : !isStaffUnlocked()
         ? staffPinLockView(state)
         : staffLayout(staffPageViews[ui.page](state), state);
+
+  if (typeof syncLoadedPhotos === "function") syncLoadedPhotos(app);
+  if (typeof trackBadgeChanges === "function") trackBadgeChanges(state);
 
   syncToastPosition(state);
 
@@ -80,22 +86,32 @@ function handleMenuFormSubmit(event) {
   const form = new FormData(event.target);
   const primaryName = String(form.get("name")).trim();
   const input = event.target.elements.namedItem("name");
-  if (!primaryName) {
-    input.setCustomValidity(t("dishNameRequiredMsg"));
-    input.reportValidity();
-    return;
-  }
-
-  const rawPrice = Number(form.get("price"));
   const priceInput = event.target.elements.namedItem("price");
-  if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
-    if (priceInput?.setCustomValidity) {
-      priceInput.setCustomValidity(t("priceInvalidMsg"));
-      priceInput.reportValidity();
-    } else {
-      showToast(t("priceInvalidMsg"));
+  const rawPrice = Number(form.get("price"));
+
+  if (typeof validateFormField === "function") {
+    const nameValid = input ? validateFormField(input) : Boolean(primaryName);
+    const priceValid = priceInput ? validateFormField(priceInput) : (Number.isFinite(rawPrice) && rawPrice > 0);
+    if (!nameValid || !priceValid) {
+      const firstInvalid = !nameValid ? input : priceInput;
+      firstInvalid?.focus?.();
+      return;
     }
-    return;
+  } else {
+    if (!primaryName) {
+      input.setCustomValidity(t("dishNameRequiredMsg"));
+      input.reportValidity();
+      return;
+    }
+    if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+      if (priceInput?.setCustomValidity) {
+        priceInput.setCustomValidity(t("priceInvalidMsg"));
+        priceInput.reportValidity();
+      } else {
+        showToast(t("priceInvalidMsg"));
+      }
+      return;
+    }
   }
   const price = roundMoney(rawPrice);
 
@@ -144,6 +160,38 @@ function handleMenuFormSubmit(event) {
   saveAndRender(state, t("toastMenuSaved"));
 }
 
+function readLiveVoiceFormConfig(form) {
+  const saved = readVoiceConfig();
+  if (!form) return saved;
+  const fd = new FormData(form);
+  const rawEngine = String(fd.get("engine") || "");
+  const engine = ["neural", "browser", "gemini"].includes(rawEngine) ? rawEngine : "neural";
+  const rawRate = Number(fd.get("rate"));
+  const rawPitch = Number(fd.get("pitch"));
+  const rawVolume = Number(fd.get("volume"));
+  return {
+    ...saved,
+    engine,
+    neuralEndpoint: String(fd.get("neuralEndpoint") ?? "").trim(),
+    neuralVoice: String(fd.get("neuralVoice") || saved.neuralVoice),
+    enabled: fd.has("enabled"),
+    chime: fd.has("chime"),
+    autoNewOrder: fd.has("autoNewOrder"),
+    autoStaffOrder: fd.has("autoStaffOrder"),
+    autoPayment: fd.has("autoPayment"),
+    detailLevel: String(fd.get("detailLevel") || saved.detailLevel),
+    langMode: String(fd.get("langMode") || saved.langMode),
+    voiceURI: String(fd.get("voiceURI") || ""),
+    repeat: Number(fd.get("repeat")) || 1,
+    rate: Number.isFinite(rawRate) ? rawRate : saved.rate,
+    pitch: Number.isFinite(rawPitch) ? rawPitch : saved.pitch,
+    volume: Number.isFinite(rawVolume) ? rawVolume : saved.volume,
+    geminiApiKey: String(fd.get("geminiApiKey") || "").trim(),
+    geminiModel: fd.get("geminiModel") === "gemini-3.8-flash-tts" ? "gemini-3.8-flash-tts" : "gemini-3.8-flash-lite-tts",
+    geminiVoice: String(fd.get("geminiVoice") || saved.geminiVoice)
+  };
+}
+
 function handleSettingsFormSubmit(event) {
   const formId = event.target.id;
   const form = new FormData(event.target);
@@ -162,19 +210,46 @@ function handleSettingsFormSubmit(event) {
   }
 
   if (formId === "settings-pin-form") {
+    const currentPinEl = event.target.elements.namedItem("currentPin");
+    const newPinEl = event.target.elements.namedItem("newPin");
+    const confirmPinEl = event.target.elements.namedItem("confirmPin");
     const currentPin = String(form.get("currentPin") || "").trim();
     const newPin = String(form.get("newPin") || "").trim();
     const confirmPin = String(form.get("confirmPin") || "").trim();
+
+    if (typeof validateFormField === "function") {
+      const curOk = currentPinEl ? validateFormField(currentPinEl) : /^\d{4,8}$/.test(currentPin);
+      const newOk = newPinEl ? validateFormField(newPinEl) : /^\d{4,8}$/.test(newPin);
+      const confOk = confirmPinEl ? validateFormField(confirmPinEl) : (confirmPin.length > 0 && confirmPin === newPin);
+      if (!curOk || !newOk || !confOk) {
+        if (!curOk) currentPinEl?.focus?.();
+        else if (!newOk) {
+          newPinEl?.focus?.();
+          showToast(t("toastPinFormatInvalid"));
+        } else {
+          confirmPinEl?.focus?.();
+          showToast(t("toastPinMismatch"));
+        }
+        return;
+      }
+    }
+
     if (!verifyStaffPin(currentPin)) {
+      if (typeof setFieldValidation === "function" && currentPinEl) {
+        setFieldValidation(currentPinEl, { valid: false, message: t("toastPinCurrentWrong") });
+      }
+      currentPinEl?.focus?.();
       showToast(t("toastPinCurrentWrong"));
       return;
     }
     if (!/^\d{4,8}$/.test(newPin)) {
       showToast(t("toastPinFormatInvalid"));
+      newPinEl?.focus?.();
       return;
     }
     if (newPin !== confirmPin) {
       showToast(t("toastPinMismatch"));
+      confirmPinEl?.focus?.();
       return;
     }
     updateStaffPin(newPin);
@@ -184,7 +259,44 @@ function handleSettingsFormSubmit(event) {
     return;
   }
 
+  if (formId === "settings-voice-form") {
+    const neuralUrlEl = event.target.elements.namedItem("neuralEndpoint");
+    if (typeof validateFormField === "function" && neuralUrlEl && !validateFormField(neuralUrlEl)) {
+      neuralUrlEl.focus?.();
+      return;
+    }
+    saveVoiceConfig({
+      engine: form.get("engine"),
+      neuralEndpoint: form.get("neuralEndpoint"),
+      neuralVoice: form.get("neuralVoice"),
+      enabled: form.has("enabled"),
+      chime: form.has("chime"),
+      autoNewOrder: form.has("autoNewOrder"),
+      autoStaffOrder: form.has("autoStaffOrder"),
+      autoPayment: form.has("autoPayment"),
+      detailLevel: form.get("detailLevel"),
+      langMode: form.get("langMode"),
+      voiceURI: form.get("voiceURI"),
+      repeat: Number(form.get("repeat")),
+      rate: Number(form.get("rate")),
+      pitch: Number(form.get("pitch")),
+      volume: Number(form.get("volume")),
+      geminiApiKey: form.get("geminiApiKey"),
+      geminiModel: form.get("geminiModel"),
+      geminiVoice: form.get("geminiVoice")
+    });
+    refreshVoiceIndicators();
+    systemSettingsModal(state, "voice");
+    showToast(t("toastSettingsSaved"));
+    return;
+  }
+
   if (formId === "settings-sheets-form") {
+    const webAppUrlEl = event.target.elements.namedItem("webAppUrl");
+    if (typeof validateFormField === "function" && webAppUrlEl && !validateFormField(webAppUrlEl)) {
+      webAppUrlEl.focus?.();
+      return;
+    }
     saveSheetConfig({
       webAppUrl: form.get("webAppUrl"),
       secretToken: form.get("secretToken"),
@@ -197,6 +309,11 @@ function handleSettingsFormSubmit(event) {
   }
 
   if (formId === "settings-upload-form") {
+    const signedEndpointEl = event.target.elements.namedItem("signedEndpoint");
+    if (typeof validateFormField === "function" && signedEndpointEl && !validateFormField(signedEndpointEl)) {
+      signedEndpointEl.focus?.();
+      return;
+    }
     saveCloudinaryConfig({
       cloudName: form.get("cloudName"),
       uploadPreset: form.get("uploadPreset"),
@@ -278,9 +395,35 @@ function handleInput(event) {
     ui.customerQuery = value;
     const grid = document.querySelector("#customer-food-grid");
     if (grid) grid.innerHTML = customerMenuGrid(readState());
+  } else if (id === "voice-rate-input") {
+    const out = document.querySelector("#voice-rate-value");
+    if (out) out.textContent = `${Number(value).toFixed(2)}x`;
+  } else if (id === "voice-pitch-input") {
+    const out = document.querySelector("#voice-pitch-value");
+    if (out) out.textContent = `${Number(value).toFixed(2)}x`;
+  } else if (id === "voice-volume-input") {
+    const out = document.querySelector("#voice-volume-value");
+    if (out) out.textContent = `${Math.round(Number(value) * 100)}%`;
   }
   if ((name === "name" || name === "price") && event.target.closest?.("#menu-form")) {
     event.target.setCustomValidity?.("");
+    if (typeof validateFormField === "function") validateFormField(event.target);
+  }
+  const pinForm = event.target.closest?.("#settings-pin-form");
+  if (pinForm) {
+    if (name === "newPin") {
+      if (typeof updatePinStrengthUI === "function") updatePinStrengthUI(event.target);
+      const confirmInput = pinForm.elements.namedItem("confirmPin");
+      if (confirmInput && confirmInput.value && typeof validateFormField === "function") {
+        validateFormField(confirmInput);
+      }
+    }
+    if ((name === "currentPin" || name === "newPin" || name === "confirmPin") && typeof validateFormField === "function") {
+      validateFormField(event.target);
+    }
+  }
+  if ((name === "webAppUrl" || name === "signedEndpoint" || name === "neuralEndpoint") && typeof validateFormField === "function") {
+    validateFormField(event.target);
   }
 }
 
@@ -293,11 +436,17 @@ async function handleImageFileChange(fileInput) {
   const saveBtn = dialog.querySelector("#menu-save-btn");
   const urlInput = dialog.querySelector("#menu-image-url");
   const preview = dialog.querySelector("#menu-upload-preview");
+  const uploadBox = dialog.querySelector(".photo-upload-box");
   const previewImg = dialog.querySelector("#menu-upload-img");
   const previewMeta = dialog.querySelector("#menu-upload-meta");
 
   ui.uploadInProgress = true;
-  if (uploadBtn) uploadBtn.disabled = true;
+  if (uploadBtn) {
+    uploadBtn.disabled = true;
+    uploadBtn.classList.add("is-loading");
+  }
+  if (preview) preview.classList.add("is-uploading");
+  if (uploadBox) uploadBox.classList.add("is-uploading");
   if (saveBtn) saveBtn.disabled = true;
   if (statusEl) {
     statusEl.textContent = t("uploadingPhotoStatus");
@@ -333,8 +482,34 @@ async function handleImageFileChange(fileInput) {
     }
   } finally {
     ui.uploadInProgress = false;
-    if (uploadBtn) uploadBtn.disabled = false;
+    if (uploadBtn) {
+      uploadBtn.disabled = false;
+      uploadBtn.classList.remove("is-loading");
+    }
+    if (preview) preview.classList.remove("is-uploading");
+    if (uploadBox) uploadBox.classList.remove("is-uploading");
     if (saveBtn) saveBtn.disabled = false;
+    fileInput.value = "";
+  }
+}
+
+async function handleImportSettingsFile(fileInput) {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const result = parseAndApplySettingsJson(text, readState());
+    const ids = getTableIds(result.state);
+    if (!ids.includes(ui.selected)) ui.selected = ids[0];
+    if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+    if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+    saveAndRender(result.state, t("toastSettingsImported"));
+    if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
+    if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    systemSettingsModal(result.state, "data");
+  } catch (err) {
+    showToast(err?.message || t("toastSettingsImportErr"));
+  } finally {
     fileInput.value = "";
   }
 }
@@ -345,7 +520,25 @@ async function handleImportJsonFile(fileInput) {
   try {
     const text = await file.text();
     const restored = parseAndValidateBackupJson(text);
+    let appliedBackupConfig = false;
+    if (typeof extractBackupConfig === "function" && typeof applyImportedSettings === "function") {
+      try {
+        const cfg = extractBackupConfig(text);
+        if (cfg) {
+          applyImportedSettings(cfg, restored, { preserveExistingSecrets: true });
+          appliedBackupConfig = true;
+        }
+      } catch { /* Ignore partial or legacy backup config errors. */ }
+    }
+    const ids = getTableIds(restored);
+    if (!ids.includes(ui.selected)) ui.selected = ids[0];
+    if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+    if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
     saveAndRender(restored, t("toastImportedJson"));
+    if (appliedBackupConfig) {
+      if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
+      if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    }
     if (dialog.open) systemSettingsModal(restored, "data");
   } catch (err) {
     showToast(err?.message || t("importErrInvalidJson"));
@@ -360,12 +553,56 @@ async function handleChange(event) {
     await handleImageFileChange(target);
     return;
   }
+  if (target.id === "import-settings-file") {
+    await handleImportSettingsFile(target);
+    return;
+  }
+  if (target.id === "site-config-include-secrets") {
+    const warnEl = dialog.querySelector("#site-config-secrets-warn");
+    if (warnEl) warnEl.hidden = !target.checked;
+    return;
+  }
   if (target.id === "import-json-file") {
     await handleImportJsonFile(target);
     return;
   }
   if (target.name === "image" && target.closest?.("#menu-form")) {
     resetUploadPreviewUI();
+    return;
+  }
+  const voiceForm = target.closest?.("#settings-voice-form");
+  if (voiceForm && (
+    target.id === "voice-engine-select"
+    || target.id === "voice-neural-url"
+    || target.id === "voice-neural-voice"
+    || target.id === "voice-select"
+    || target.name === "langMode"
+    || target.id === "voice-gemini-key"
+    || target.id === "voice-gemini-voice"
+    || target.id === "voice-gemini-model"
+  )) {
+    const liveCfg = readLiveVoiceFormConfig(voiceForm);
+    const neuralPanel = voiceForm.querySelector("#voice-neural-panel");
+    if (neuralPanel) neuralPanel.hidden = liveCfg.engine !== "neural";
+    const geminiPanel = voiceForm.querySelector("#voice-gemini-panel");
+    if (geminiPanel) geminiPanel.hidden = liveCfg.engine !== "gemini";
+    if (typeof refreshVoiceQualityBox === "function") refreshVoiceQualityBox(liveCfg);
+    const qBox = voiceForm.querySelector("#voice-quality-box");
+    if (qBox && qBox.classList.contains("is-neural")) {
+      qBox.classList.remove("is-neural");
+      qBox.classList.add("is-natural");
+    }
+    const testBtn = voiceForm.querySelector('[data-action="test-voice"]');
+    if (testBtn) testBtn.disabled = !isVoiceEngineAvailable(liveCfg);
+    const noThaiWarn = voiceForm.querySelector("#voice-no-thai-warn");
+    if (noThaiWarn) {
+      const info = describeActiveVoice(liveCfg);
+      noThaiWarn.hidden = !isVoiceSupported()
+        || (liveCfg.engine === "neural" && Boolean(liveCfg.neuralEndpoint))
+        || (liveCfg.engine === "gemini" && Boolean(liveCfg.geminiApiKey))
+        || info.lang !== "th"
+        || info.hasThaiVoice;
+    }
     return;
   }
   if (target.id === "qr-table") {
@@ -391,7 +628,12 @@ function handleImageError(event) {
 
 function handleExternalStateSync(nextState) {
   const state = nextState || reloadStateFromStorage();
+  const ids = getTableIds(state);
+  if (!ids.includes(ui.selected)) ui.selected = ids[0];
+  if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+  if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
   render();
+  announceNewOrders(state);
   if (!dialog.open) return;
 
   if (dialog.querySelector("#payment-modal-body")) {
@@ -426,9 +668,26 @@ DataStore.subscribe(handleExternalStateSync);
 window.addEventListener("online", () => {
   if (!customerTable && !invalidTable) flushSheetQueue();
 });
+window.addEventListener("beforeunload", () => {
+  commitPendingUndoSideEffect();
+});
 
 syncDocumentLang();
+syncKnownOrderIds(readState());
 render();
+if (typeof UXInteractions === "object" && UXInteractions?.init) UXInteractions.init();
+if (!customerTable && !invalidTable) {
+  const unlockOnce = () => {
+    unlockVoiceAudio();
+    document.removeEventListener("pointerdown", unlockOnce);
+    document.removeEventListener("keydown", unlockOnce);
+  };
+  document.addEventListener("pointerdown", unlockOnce, { once: true });
+  document.addEventListener("keydown", unlockOnce, { once: true });
+}
+if (!customerTable && !invalidTable && !isStaffUnlocked() && ui.pinLockoutUntil > Date.now()) {
+  schedulePinLockoutTick();
+}
 if (!customerTable && !invalidTable && isStaffUnlocked()) {
   Promise.resolve().then(() => flushSheetQueue());
 }

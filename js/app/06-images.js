@@ -41,7 +41,7 @@ function resolveItemPhoto(item, state) {
 function photo(item, cls = "", state = null) {
   const resolved = resolveItemPhoto(item, state);
   if (resolved.url) {
-    return `<div class="food-photo photo-custom ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
+    return `<div class="food-photo photo-custom is-loading ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
   }
   if (Number.isInteger(resolved.sprite)) {
     return `<div class="food-photo photo-${resolved.sprite} ${cls}" aria-hidden="true"></div>`;

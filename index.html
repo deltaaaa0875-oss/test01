@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="qr.js" defer></script>
   <script src="i18n.js" defer></script>
+  <script src="site-config.js" defer></script>
   <script src="js/app/01-config.js" defer></script>
   <script src="js/app/02-dom-context.js" defer></script>
   <script src="js/app/03-state-storage.js" defer></script>
@@ -15,6 +16,8 @@
   <script src="js/app/05-helpers.js" defer></script>
   <script src="js/app/06-images.js" defer></script>
   <script src="js/app/07-sheets-sync.js" defer></script>
+  <script src="js/app/07b-voice-announcer.js" defer></script>
+  <script src="js/app/07c-ux-interactions.js" defer></script>
   <script src="js/app/08-components-toast.js" defer></script>
   <script src="js/app/09-staff-views.js" defer></script>
   <script src="js/app/10-customer-views.js" defer></script>
@@ -25,7 +28,7 @@
 <body>
   <div id="app"></div>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-  <div id="toast"><span id="toast-message" role="status" aria-live="polite"></span><button class="toast-undo" data-action="undo-status" hidden>เลิกทำ</button><button class="toast-dismiss" data-action="dismiss-toast" aria-label="ปิดการแจ้งเตือน" hidden>×</button></div>
+  <div id="toast" popover="manual"><span id="toast-message" role="status" aria-live="polite"></span><button class="toast-undo" data-action="undo-status" hidden>เลิกทำ</button><button class="toast-dismiss" data-action="dismiss-toast" aria-label="ปิดการแจ้งเตือน" hidden>×</button><span class="toast-progress" aria-hidden="true"></span></div>
   <noscript>กรุณาเปิด JavaScript เพื่อใช้งานระบบ</noscript>
 </body>
 </html>

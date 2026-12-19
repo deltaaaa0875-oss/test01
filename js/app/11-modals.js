@@ -47,7 +47,7 @@ function payModal(state) {
   const orders = tableOrders(state, table);
   if (!orders.length || orders.some(order => order.status !== "served")) return;
 
-  const amount = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const amount = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
   const cashInfo = tPayMethod("cash");
   const qrInfo = tPayMethod("qr");
   const selectedInfo = tPayMethod(ui.selectedPayMethod);
@@ -124,7 +124,7 @@ function editModal(item) {
     </div>`)
     .join("");
 
-  modal(item ? t("editMenuModalTitle") : t("addMenuModalTitle"), `<form id="menu-form" data-id="${item?.id || ""}" class="form">
+  modal(item ? t("editMenuModalTitle") : t("addMenuModalTitle"), `<form id="menu-form" data-id="${item?.id || ""}" class="form" novalidate>
     <label class="field">${t("fieldDishName")}<input name="name" required maxlength="80" value="${escapeHtml(currentNameVal)}" placeholder="${escapeHtml(t("fieldDishNamePlaceholder"))}"></label>
     <div class="form-grid">
       <label class="field">${t("fieldCategory")}<select name="category">${categories.map(catKey => `<option value="${escapeHtml(catKey)}" ${item?.category === catKey ? "selected" : ""}>${escapeHtml(tCategory(catKey))}</option>`).join("")}</select></label>
@@ -158,12 +158,12 @@ function editModal(item) {
     </fieldset>
     <fieldset class="field option-flags-box">
       <legend>${t("fieldMenuOptionsLegend")}</legend>
-      <label class="checkbox"><input name="hasSize" type="checkbox" ${item ? (supportsSize(item) ? "checked" : "") : "checked"}> ${t("fieldHasSizeCheckbox")}</label>
-      <label class="checkbox"><input name="hasNoodle" type="checkbox" ${item && supportsNoodle(item) ? "checked" : ""}> ${t("fieldHasNoodleCheckbox")}</label>
+      <label class="toggle-field"><span>${t("fieldHasSizeCheckbox")}</span><input name="hasSize" type="checkbox" ${item ? (supportsSize(item) ? "checked" : "") : "checked"}><span class="toggle-track" aria-hidden="true"></span></label>
+      <label class="toggle-field"><span>${t("fieldHasNoodleCheckbox")}</span><input name="hasNoodle" type="checkbox" ${item && supportsNoodle(item) ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
     </fieldset>
-    <label class="checkbox"><input name="available" type="checkbox" ${item?.available === false ? "" : "checked"}> ${t("fieldAvailableCheckbox")}</label>
+    <label class="toggle-field"><span>${t("fieldAvailableCheckbox")}</span><input name="available" type="checkbox" ${item?.available === false ? "" : "checked"}><span class="toggle-track" aria-hidden="true"></span></label>
     <div class="modal-actions modal-actions-split">
-      ${item ? `<button type="button" class="button danger-ghost" data-action="delete-menu" data-value="${item.id}">${icon("trash")} ${t("deleteMenuBtn")}</button>` : "<span></span>"}
+      ${item ? `<button type="button" class="button danger-ghost hold-btn" data-hold-action="delete-menu" data-value="${item.id}">${icon("trash")}<span>${t("holdToDeleteMenu")}</span></button>` : "<span></span>"}
       <div class="modal-actions">
         <button type="button" class="button secondary" data-action="close">${t("cancelBtn")}</button>
         <button class="button primary" id="menu-save-btn" type="submit">${icon("check")} ${t("saveMenuBtn")}</button>
@@ -205,7 +205,7 @@ function itemModal(state) {
   const showSize = supportsSize(item);
   const showNoodle = supportsNoodle(item);
   const unitPrice = lineUnitPrice(item, showSize ? draft.size : null);
-  const totalPrice = unitPrice * draft.qty;
+  const totalPrice = roundMoney(unitPrice * draft.qty);
 
   modal(escapeHtml(itemName(item)), `
     <div class="dialog-body item-modal-body">
@@ -303,7 +303,7 @@ function orderConfirmation(id, amount, createdAt) {
 
 function myOrders(state) {
   const orders = tableOrders(state, customerTable);
-  const grandTotal = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const grandTotal = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
 
   modal(
     t("myOrdersTitle", { table: customerTable }),
@@ -325,13 +325,14 @@ function myOrders(state) {
 }
 
 function systemSettingsModal(state, tab = ui.settingsTab) {
-  const validTabs = ["general", "security", "sheets", "upload", "data"];
+  const validTabs = ["general", "security", "voice", "sheets", "upload", "data"];
   const activeTab = validTabs.includes(tab) ? tab : "general";
   ui.settingsTab = activeTab;
 
   const tabs = [
     ["general", t("settingsTabGeneral")],
     ["security", t("settingsTabSecurity")],
+    ["voice", t("settingsTabVoice")],
     ["sheets", t("settingsTabSheets")],
     ["upload", t("settingsTabUpload")],
     ["data", t("settingsTabData")]
@@ -346,6 +347,12 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
         <input type="number" name="tableCount" min="${MIN_TABLE_COUNT}" max="${MAX_TABLE_COUNT}" step="1" required value="${currentTables}">
         <small class="field-help">${t("settingsTableCountHelp", { min: MIN_TABLE_COUNT, max: MAX_TABLE_COUNT })}</small>
       </label>
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("selectLanguage")}</strong>
+        </div>
+        ${langSwitcher("settings-lang")}
+      </div>
       <div class="settings-adapter-box">
         <strong>${t("settingsAdapterLabel")}</strong>
         <span>${escapeHtml(DataStore.getAdapter().name)} · Schema v${SCHEMA_VERSION}</span>
@@ -358,7 +365,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     </form>`;
   } else if (activeTab === "security") {
     const isDefault = isUsingDefaultPin();
-    pane = `<form id="settings-pin-form" class="form settings-pane">
+    pane = `<form id="settings-pin-form" class="form settings-pane" novalidate>
       ${isDefault ? `<div class="settings-alert is-warn">${icon("alert")}<span>${t("settingsDefaultPinWarn")}</span></div>` : ""}
       <label class="field">${t("settingsCurrentPinLabel")}
         <input type="password" name="currentPin" inputmode="numeric" pattern="\\d{4,8}" minlength="4" maxlength="8" autocomplete="current-password" required placeholder="••••">
@@ -371,6 +378,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
           <input type="password" name="confirmPin" inputmode="numeric" pattern="\\d{4,8}" minlength="4" maxlength="8" autocomplete="new-password" required placeholder="••••">
         </label>
       </div>
+      <div id="pin-strength-meter" class="pin-strength-meter is-empty">${typeof renderPinStrengthMarkup === "function" ? renderPinStrengthMarkup("") : ""}</div>
       <div class="settings-divider"></div>
       <div class="settings-inline-card">
         <div>
@@ -382,6 +390,147 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
       <div class="modal-actions modal-actions-split">
         <button type="button" class="button danger-ghost" data-action="lock-staff">${icon("lock")} ${t("lockNowBtn")}</button>
         <button type="submit" class="button primary">${icon("check")} ${t("updatePinBtn")}</button>
+      </div>
+    </form>`;
+  } else if (activeTab === "voice") {
+    const cfg = readVoiceConfig();
+    const supported = isVoiceSupported();
+    const engineAvailable = isVoiceEngineAvailable(cfg);
+    const speechLang = resolveSpeechLang(cfg);
+    const voices = supported ? getAvailableVoices(speechLang) : [];
+    const hasThaiVoice = voices.some(v => /^th\b/i.test(String(v.lang || "")));
+    const qInfo = describeActiveVoice(cfg);
+    const qCardClass = qInfo.tier === "neural" ? "is-natural" : `is-${qInfo.tier}`;
+    const qTipKey = qInfo.tier === "ai"
+      ? "voiceQualityAi"
+      : (qInfo.tier === "neural" || qInfo.tier === "natural")
+        ? "voiceQualityNatural"
+        : qInfo.tier === "basic"
+          ? "voiceQualityBasic"
+          : "voiceQualityMissing";
+    const qualityBoxHtml = typeof renderVoiceQualityBoxContent === "function"
+      ? renderVoiceQualityBoxContent(qInfo)
+      : `<div><strong>${t("voiceQualityLabel")}: ${escapeHtml(qInfo.voiceName || t("voiceQualityMissing"))}</strong><small>${t(qTipKey)}</small></div>`;
+    const neuralOptions = NEURAL_VOICE_OPTIONS.map(v =>
+      `<option value="${escapeHtml(v.id)}" ${cfg.neuralVoice === v.id ? "selected" : ""}>${t(v.toneKey)}</option>`
+    ).join("");
+    const geminiOptions = GEMINI_VOICE_OPTIONS.map(v =>
+      `<option value="${escapeHtml(v.id)}" ${cfg.geminiVoice === v.id ? "selected" : ""}>${t(v.toneKey)}</option>`
+    ).join("");
+    const voiceOptions = voices.map(v =>
+      `<option value="${escapeHtml(v.voiceURI)}" ${cfg.voiceURI === v.voiceURI ? "selected" : ""}>${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`
+    ).join("");
+    pane = `<form id="settings-voice-form" class="form settings-pane">
+      <p class="settings-lead">${t("voiceSettingsDesc")}</p>
+      <div id="voice-quality-box" class="voice-quality-card ${qCardClass}">${qualityBoxHtml}</div>
+      ${!supported ? `<div class="settings-alert is-warn">${icon("alert")}<span>${t("voiceUnsupportedWarn")}</span></div>` : ""}
+      <div id="voice-no-thai-warn" class="settings-alert is-warn"${!supported || (cfg.engine === "neural" && cfg.neuralEndpoint) || (cfg.engine === "gemini" && cfg.geminiApiKey) || speechLang !== "th" || hasThaiVoice ? " hidden" : ""}>${icon("alert")}<span>${t("voiceNoThaiVoiceWarn")}</span></div>
+      <label class="field">${t("voiceEngineLabel")}
+        <select id="voice-engine-select" name="engine">
+          <option value="neural" ${cfg.engine === "neural" ? "selected" : ""}>${t("voiceEngineNeural")}</option>
+          <option value="browser" ${cfg.engine === "browser" ? "selected" : ""}>${t("voiceEngineBrowser")}</option>
+          <option value="gemini" ${cfg.engine === "gemini" ? "selected" : ""}>${t("voiceEngineGemini")}</option>
+        </select>
+      </label>
+      <div id="voice-neural-panel" class="voice-gemini-panel"${cfg.engine === "neural" ? "" : " hidden"}>
+        <label class="field">${t("voiceNeuralUrlLabel")}
+          <input type="url" id="voice-neural-url" name="neuralEndpoint" value="${escapeHtml(cfg.neuralEndpoint ?? NEURAL_TTS_DEFAULT_ENDPOINT)}" placeholder="http://127.0.0.1:5050/tts">
+          <small class="field-help">${t("voiceNeuralUrlHelp")}</small>
+        </label>
+        <div class="form-grid">
+          <label class="field">${t("voiceNeuralVoiceLabel")}
+            <select id="voice-neural-voice" name="neuralVoice">
+              ${neuralOptions}
+            </select>
+          </label>
+          <div class="field">
+            <span class="field-help" aria-hidden="true">&nbsp;</span>
+            <button type="button" class="button secondary" data-action="test-neural-server">${icon("sync")} ${t("voiceNeuralTestBtn")}</button>
+          </div>
+        </div>
+      </div>
+      <div id="voice-gemini-panel" class="voice-gemini-panel"${cfg.engine === "gemini" ? "" : " hidden"}>
+        <label class="field">${t("voiceGeminiKeyLabel")}
+          <input type="password" id="voice-gemini-key" name="geminiApiKey" autocomplete="off" value="${escapeHtml(cfg.geminiApiKey || "")}" placeholder="${escapeHtml(t("voiceGeminiKeyPlaceholder"))}">
+          <small class="field-help">${t("voiceGeminiKeyHelp")}</small>
+        </label>
+        <div class="form-grid">
+          <label class="field">${t("voiceGeminiVoiceLabel")}
+            <select id="voice-gemini-voice" name="geminiVoice">
+              ${geminiOptions}
+            </select>
+          </label>
+          <label class="field">${t("voiceGeminiModelLabel")}
+            <select id="voice-gemini-model" name="geminiModel">
+              <option value="gemini-3.8-flash-lite-tts" ${cfg.geminiModel !== "gemini-3.8-flash-tts" ? "selected" : ""}>${t("voiceGeminiModelLite")}</option>
+              <option value="gemini-3.8-flash-tts" ${cfg.geminiModel === "gemini-3.8-flash-tts" ? "selected" : ""}>${t("voiceGeminiModelFlash")}</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="voice-check-group">
+        <label class="toggle-field"><span>${t("voiceEnableLabel")}</span><input type="checkbox" name="enabled" ${cfg.enabled ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+        <label class="toggle-field"><span>${t("voiceChimeLabel")}</span><input type="checkbox" name="chime" ${cfg.chime ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+        <strong>${t("voiceTriggersTitle")}</strong>
+        <label class="toggle-field"><span>${t("voiceAutoNewOrderLabel")}</span><input type="checkbox" name="autoNewOrder" ${cfg.autoNewOrder ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+        <label class="toggle-field"><span>${t("voiceAutoStaffOrderLabel")}</span><input type="checkbox" name="autoStaffOrder" ${cfg.autoStaffOrder ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+        <label class="toggle-field"><span>${t("voiceAutoPaymentLabel")}</span><input type="checkbox" name="autoPayment" ${cfg.autoPayment ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+      </div>
+      <div class="form-grid">
+        <label class="field">${t("voiceDetailLabel")}
+          <select name="detailLevel">
+            <option value="detailed" ${cfg.detailLevel === "detailed" ? "selected" : ""}>${t("voiceDetailDetailed")}</option>
+            <option value="summary" ${cfg.detailLevel === "summary" ? "selected" : ""}>${t("voiceDetailSummary")}</option>
+          </select>
+        </label>
+        <label class="field">${t("voiceLangModeLabel")}
+          <select name="langMode">
+            <option value="th" ${cfg.langMode === "th" ? "selected" : ""}>${t("voiceLangTh")}</option>
+            <option value="ui" ${cfg.langMode === "ui" ? "selected" : ""}>${t("voiceLangUi")}</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-grid">
+        <label class="field">${t("voiceSelectLabel")}
+          <select id="voice-select" name="voiceURI">
+            <option value="">${t("voiceAutoOption")}</option>
+            ${voiceOptions}
+          </select>
+        </label>
+        <label class="field">${t("voiceRepeatLabel")}
+          <select name="repeat">
+            <option value="1" ${Number(cfg.repeat) === 1 ? "selected" : ""}>${t("voiceRepeatOnce")}</option>
+            <option value="2" ${Number(cfg.repeat) === 2 ? "selected" : ""}>${t("voiceRepeatTwice")}</option>
+          </select>
+        </label>
+      </div>
+      <div class="voice-range-row">
+        <div class="voice-range-head">
+          <label for="voice-rate-input">${t("voiceRateLabel")}</label>
+          <span id="voice-rate-value" class="voice-range-value">${Number(cfg.rate).toFixed(2)}x</span>
+        </div>
+        <input type="range" id="voice-rate-input" name="rate" min="0.7" max="1.4" step="0.05" value="${Number(cfg.rate)}">
+      </div>
+      <div class="voice-range-row">
+        <div class="voice-range-head">
+          <label for="voice-pitch-input">${t("voicePitchLabel")}</label>
+          <span id="voice-pitch-value" class="voice-range-value">${Number(cfg.pitch).toFixed(2)}x</span>
+        </div>
+        <input type="range" id="voice-pitch-input" name="pitch" min="0.8" max="1.2" step="0.02" value="${Number(cfg.pitch)}">
+      </div>
+      <div class="voice-range-row">
+        <div class="voice-range-head">
+          <label for="voice-volume-input">${t("voiceVolumeLabel")}</label>
+          <span id="voice-volume-value" class="voice-range-value">${Math.round(cfg.volume * 100)}%</span>
+        </div>
+        <input type="range" id="voice-volume-input" name="volume" min="0.2" max="1" step="0.05" value="${Number(cfg.volume)}">
+      </div>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="button secondary" data-action="test-voice" ${!engineAvailable ? "disabled" : ""}>${icon("volume")} ${t("voiceTestBtn")}</button>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-action="close">${t("close")}</button>
+          <button type="submit" class="button primary">${icon("check")} ${t("saveSettingsBtn")}</button>
+        </div>
       </div>
     </form>`;
   } else if (activeTab === "sheets") {
@@ -396,7 +545,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
       <label class="field">${t("sheetsTokenLabel")}
         <input type="password" name="secretToken" value="${escapeHtml(cfg.secretToken)}" placeholder="${escapeHtml(t("sheetsTokenPlaceholder"))}" autocomplete="off">
       </label>
-      <label class="checkbox"><input type="checkbox" name="autoSync" ${cfg.autoSync ? "checked" : ""}> ${t("sheetsAutoSyncLabel")}</label>
+      <label class="toggle-field"><span>${t("sheetsAutoSyncLabel")}</span><input type="checkbox" name="autoSync" ${cfg.autoSync ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
       <div class="settings-status-card">
         <div>
           <strong>${t("sheetsQueueStatusTitle")}</strong>
@@ -474,6 +623,36 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
 
       ${pendingSheets > 0 ? `<div class="settings-alert is-warn">${icon("alert")}<span>${t("archivePendingSheetsWarn", { count: pendingSheets })}</span></div>` : ""}
 
+      <div class="site-config-card">
+        <div class="site-config-head">
+          <div class="site-config-head-row">
+            <strong>${t("siteConfigCardTitle")}</strong>
+            ${typeof hasConfiguredSiteConfig === "function" && hasConfiguredSiteConfig() ? `<span class="site-config-badge">${icon("check")} ${t("siteConfigActiveBadge")}</span>` : ""}
+          </div>
+          <small>${t("siteConfigCardDesc")}</small>
+        </div>
+        <label class="toggle-field"><span>${t("siteConfigIncludeMenuLabel")}</span><input type="checkbox" id="site-config-include-menu" checked><span class="toggle-track" aria-hidden="true"></span></label>
+        <label class="toggle-field"><span>${t("siteConfigIncludeSecretsLabel")}</span><input type="checkbox" id="site-config-include-secrets"><span class="toggle-track" aria-hidden="true"></span></label>
+        <div id="site-config-secrets-warn" class="settings-alert is-warn" hidden>${icon("alert")}<span>${t("siteConfigSecretsWarn")}</span></div>
+        <div class="settings-btn-row">
+          <button type="button" class="button primary" data-action="export-site-config">${icon("download")} ${t("downloadSiteConfigBtn")}</button>
+          <button type="button" class="button secondary" data-action="copy-site-config">${icon("copy")} ${t("copySiteConfigBtn")}</button>
+          <button type="button" class="button danger-ghost hold-btn" data-hold-action="reset-local-settings">${icon("sync")}<span>${t("resetLocalSettingsBtn")}</span></button>
+        </div>
+      </div>
+
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("settingsPortableTitle")}</strong>
+          <small>${t("settingsPortableDesc")}</small>
+        </div>
+        <div class="settings-btn-row">
+          <button type="button" class="button secondary" data-action="export-settings-json">${icon("download")} ${t("exportSettingsJsonBtn")}</button>
+          <button type="button" class="button secondary" data-action="trigger-import-settings">${icon("upload")} ${t("importSettingsJsonBtn")}</button>
+          <input type="file" id="import-settings-file" accept="application/json,.json" hidden>
+        </div>
+      </div>
+
       <div class="settings-inline-card">
         <div>
           <strong>${t("backupTitle")}</strong>
@@ -493,8 +672,8 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
           <small>${t("archiveOldDesc")}</small>
         </div>
         <div class="settings-btn-row">
-          <button type="button" class="button danger-ghost" data-action="archive-orders" data-value="30">${icon("archive")} ${t("archive30Btn")}</button>
-          <button type="button" class="button danger-ghost" data-action="archive-orders" data-value="90">${icon("archive")} ${t("archive90Btn")}</button>
+          <button type="button" class="button danger-ghost hold-btn" data-hold-action="archive-orders" data-value="30">${icon("archive")}<span>${t("holdToArchive", { days: 30 })}</span></button>
+          <button type="button" class="button danger-ghost hold-btn" data-hold-action="archive-orders" data-value="90">${icon("archive")}<span>${t("holdToArchive", { days: 90 })}</span></button>
         </div>
       </div>
 

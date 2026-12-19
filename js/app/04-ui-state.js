@@ -5,6 +5,7 @@
 
 const initialCartData = readCart();
 const initialStaffCartData = readStaffCart();
+const initialPinLock = readPinLockState();
 
 const ui = {
   // Navigation & counter floor
@@ -46,14 +47,20 @@ const ui = {
   staffUnlocked: readStaffSessionUnlocked(),
   pinBuffer: "",
   pinError: "",
-  pinAttempts: 0,
-  pinLockoutUntil: 0,
+  pinAttempts: initialPinLock.attempts,
+  pinLockoutUntil: initialPinLock.lockoutUntil,
+  pinLockTimer: undefined,
 
   // Settings & Google Sheets sync
   settingsTab: "general",
   sheetSyncing: false,
   sheetLastError: "",
   sheetLastSyncedAt: null,
+
+  // Counter voice announcer
+  voiceSpeaking: false,
+  voiceSpeakingOrderId: null,
+  voiceAudioReady: false,
 
   // Toast & undo
   toastTimer: undefined,

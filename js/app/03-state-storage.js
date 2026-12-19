@@ -25,6 +25,23 @@ function defaultArchivedSummary() {
 }
 
 function initialState() {
+  const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
+  const tableCount = clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT);
+  const menu = Array.isArray(siteCfg.menu) && siteCfg.menu.length > 0
+    ? validateAndMigrateState({ menu: siteCfg.menu, orders: [], settings: { tableCount } }).menu
+    : structuredClone(seedMenu);
+
+  if (siteCfg.productionMode === true) {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      settings: { tableCount },
+      menu,
+      orders: [],
+      archivedSummary: defaultArchivedSummary(),
+      nextId: 1
+    };
+  }
+
   const item = (i, qty, extra = {}) => ({
     name: seedMenu[i].name,
     price: seedMenu[i].price,
@@ -38,8 +55,8 @@ function initialState() {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount: DEFAULT_TABLE_COUNT },
-    menu: structuredClone(seedMenu),
+    settings: { tableCount },
+    menu,
     orders: [
       {
         id: 1,
@@ -124,7 +141,7 @@ function validateAndMigrateState(raw) {
   const validStatuses = new Set(["new", "cooking", "served", "paid", "void"]);
   const rawOrders = Array.isArray(raw.orders) ? raw.orders : [];
   let maxOrderId = 0;
-  let maxOrderTableNum = DEFAULT_TABLE_COUNT;
+  let maxOrderTableNum = MIN_TABLE_COUNT;
 
   const orders = rawOrders
     .filter(order => order && typeof order === "object")
@@ -330,7 +347,7 @@ let storageAvailable = saveState(readState());
 function getStorageUsageInfo() {
   let usedBytes = 0;
   try {
-    const keys = [stateKey, sheetsQueueKey, cloudinaryConfigKey, sheetsConfigKey, staffPinHashKey];
+    const keys = [stateKey, sheetsQueueKey, cloudinaryConfigKey, sheetsConfigKey, staffPinHashKey, voiceConfigKey];
     for (const key of keys) {
       const val = localStorage.getItem(key);
       if (val) usedBytes += new TextEncoder().encode(val).length;
@@ -399,8 +416,176 @@ function serializeBackupJson(state) {
     exportedAt: new Date().toISOString(),
     app: "krua-na-soi-pos",
     schemaVersion: SCHEMA_VERSION,
+    config: collectAllSettings(state, { includeSecrets: false, includeMenu: false }),
     state
   }, null, 2);
+}
+
+function extractBackupConfig(rawText) {
+  try {
+    const parsed = JSON.parse(String(rawText || ""));
+    if (parsed && typeof parsed === "object" && parsed.config && typeof parsed.config === "object" && !Array.isArray(parsed.config)) {
+      return parsed.config;
+    }
+  } catch { /* Ignore invalid JSON. */ }
+  return null;
+}
+
+function collectAllSettings(state = readState(), { includeSecrets = false, includeMenu = false, productionMode = true } = {}) {
+  const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
+  const cloudCfg = readCloudinaryConfig();
+  const sheetsRaw = typeof readSheetConfig === "function"
+    ? readSheetConfig()
+    : { webAppUrl: "", autoSync: true, secretToken: "" };
+  const sheets = {
+    webAppUrl: String(sheetsRaw?.webAppUrl || "").trim(),
+    autoSync: sheetsRaw?.autoSync !== false,
+    secretToken: includeSecrets ? String(sheetsRaw?.secretToken || "").trim() : ""
+  };
+  const voiceRaw = typeof readVoiceConfig === "function" ? readVoiceConfig() : {};
+  const voice = voiceRaw && typeof voiceRaw === "object" && !Array.isArray(voiceRaw) ? { ...voiceRaw } : {};
+  if (!includeSecrets) {
+    voice.geminiApiKey = "";
+  }
+  const menu = includeMenu ? structuredClone(Array.isArray(state?.menu) ? state.menu : []) : null;
+
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    productionMode: Boolean(productionMode),
+    tableCount: clampTableCount(state?.settings?.tableCount ?? siteCfg.tableCount ?? DEFAULT_TABLE_COUNT),
+    staffPinHash: getActivePinHash(),
+    cloudinary: {
+      cloudName: cloudCfg.cloudName,
+      uploadPreset: cloudCfg.uploadPreset,
+      folder: cloudCfg.folder,
+      signedEndpoint: cloudCfg.signedEndpoint
+    },
+    sheets,
+    voice,
+    menu
+  };
+}
+
+function buildSiteConfigJs(state = readState(), { includeSecrets = false, includeMenu = true, productionMode = true } = {}) {
+  const cfg = collectAllSettings(state, { includeSecrets, includeMenu, productionMode });
+  const safeJson = JSON.stringify(cfg, null, 2).replace(/<\/(script)/gi, "<\\/$1");
+  return [
+    "// ============================================================================",
+    "// เตี๋ยวเรือโกบอยด์ · สาขา 13 สันทราย — ค่าตั้งค่ากลางสำหรับขึ้นเซิร์ฟเวอร์",
+    "// วิธีอัปเดต: ตั้งค่าในหน้า POS → ตั้งค่าระบบร้าน → ข้อมูล → ดาวน์โหลด site-config.js",
+    "// แล้วนำไฟล์ที่ได้มาวางทับไฟล์นี้ก่อน Deploy ขึ้นเซิร์ฟเวอร์",
+    "// ============================================================================",
+    `window.POS_SITE_CONFIG = ${safeJson};`,
+    ""
+  ].join("\n");
+}
+
+function serializeSettingsJson(state = readState(), { includeSecrets = true, includeMenu = false } = {}) {
+  return JSON.stringify({
+    app: "krua-na-soi-pos-settings",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    config: collectAllSettings(state, { includeSecrets, includeMenu, productionMode: true })
+  }, null, 2);
+}
+
+function applyImportedSettings(rawConfig, state = readState(), { preserveExistingSecrets = false } = {}) {
+  const errMsg = () => (typeof t === "function" ? t("toastSettingsImportErr") : "Invalid settings file");
+  if (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig)) {
+    throw new Error(errMsg());
+  }
+  const src = rawConfig.config && typeof rawConfig.config === "object" && !Array.isArray(rawConfig.config)
+    ? rawConfig.config
+    : rawConfig;
+  if (!src || typeof src !== "object" || Array.isArray(src)) {
+    throw new Error(errMsg());
+  }
+
+  const target = state && typeof state === "object" ? state : readState();
+  const appliedKeys = [];
+
+  if (src.tableCount !== undefined && src.tableCount !== null && String(src.tableCount).trim() !== "" && Number.isFinite(Number(src.tableCount))) {
+    target.settings = { ...(target.settings || {}), tableCount: clampTableCount(src.tableCount) };
+    appliedKeys.push("tableCount");
+  }
+
+  if (typeof src.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(src.staffPinHash.trim())) {
+    try {
+      localStorage.setItem(staffPinHashKey, src.staffPinHash.trim().toLowerCase());
+    } catch { /* Ignore storage errors. */ }
+    appliedKeys.push("staffPinHash");
+  }
+
+  if (src.cloudinary && typeof src.cloudinary === "object" && !Array.isArray(src.cloudinary)) {
+    saveCloudinaryConfig({ ...readCloudinaryConfig(), ...src.cloudinary });
+    appliedKeys.push("cloudinary");
+  }
+
+  if (src.sheets && typeof src.sheets === "object" && !Array.isArray(src.sheets)) {
+    if (typeof saveSheetConfig === "function") {
+      const currentSheets = typeof readSheetConfig === "function"
+        ? readSheetConfig()
+        : { webAppUrl: "", autoSync: true, secretToken: "" };
+      const mergedSheets = { ...currentSheets, ...src.sheets };
+      if (preserveExistingSecrets && !String(src.sheets.secretToken || "").trim()) {
+        mergedSheets.secretToken = currentSheets.secretToken;
+      }
+      saveSheetConfig(mergedSheets);
+      appliedKeys.push("sheets");
+    }
+  }
+
+  if (src.voice && typeof src.voice === "object" && !Array.isArray(src.voice)) {
+    if (typeof saveVoiceConfig === "function") {
+      const currentVoice = typeof readVoiceConfig === "function" ? readVoiceConfig() : {};
+      const mergedVoice = { ...currentVoice, ...src.voice };
+      if (preserveExistingSecrets && !String(src.voice.geminiApiKey || "").trim()) {
+        mergedVoice.geminiApiKey = currentVoice.geminiApiKey;
+      }
+      saveVoiceConfig(mergedVoice);
+      appliedKeys.push("voice");
+    }
+  }
+
+  if (Array.isArray(src.menu) && src.menu.length > 0) {
+    const tc = clampTableCount(target?.settings?.tableCount ?? DEFAULT_TABLE_COUNT);
+    target.menu = validateAndMigrateState({ menu: src.menu, orders: [], settings: { tableCount: tc } }).menu;
+    appliedKeys.push("menu");
+  }
+
+  if (!appliedKeys.length) {
+    throw new Error(errMsg());
+  }
+
+  saveState(target);
+  return { state: target, appliedKeys };
+}
+
+function parseAndApplySettingsJson(rawText, state = readState()) {
+  const errMsg = () => (typeof t === "function" ? t("toastSettingsImportErr") : "Invalid settings file");
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawText || ""));
+  } catch {
+    throw new Error(errMsg());
+  }
+  return applyImportedSettings(parsed, state);
+}
+
+function resetLocalSettingOverrides(state = readState()) {
+  const keys = [staffPinHashKey, cloudinaryConfigKey, sheetsConfigKey, voiceConfigKey];
+  for (const key of keys) {
+    try { localStorage.removeItem(key); } catch { /* Ignore storage errors. */ }
+  }
+  const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
+  const target = state && typeof state === "object" ? state : readState();
+  target.settings = {
+    ...(target.settings || {}),
+    tableCount: clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT)
+  };
+  saveState(target);
+  return target;
 }
 
 function parseAndValidateBackupJson(rawText) {
@@ -417,8 +602,13 @@ function parseAndValidateBackupJson(rawText) {
   return validateAndMigrateState(candidate);
 }
 
-function csvCell(val) {
+function sanitizeSpreadsheetText(val) {
   const str = String(val ?? "");
+  return /^[\s]*[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+function csvCell(val) {
+  const str = sanitizeSpreadsheetText(val);
   return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
@@ -475,16 +665,32 @@ function downloadTextFile(filename, content, mimeType = "application/json;charse
 // --- Upload Config Persistence ---
 
 function readCloudinaryConfig() {
-  let saved = {};
+  const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
+  const siteCloud = siteCfg.cloudinary && typeof siteCfg.cloudinary === "object" && !Array.isArray(siteCfg.cloudinary)
+    ? siteCfg.cloudinary
+    : {};
+  let saved = null;
   try {
     const raw = localStorage.getItem(cloudinaryConfigKey);
-    if (raw) saved = JSON.parse(raw) || {};
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        saved = parsed;
+      }
+    }
   } catch { /* Ignore storage errors. */ }
+
+  const pick = (field, fallback) => {
+    if (saved && saved[field] !== undefined) return saved[field];
+    if (siteCloud[field] !== undefined) return siteCloud[field];
+    return fallback;
+  };
+
   return {
-    cloudName: String(saved.cloudName || CLOUDINARY_DEFAULTS.cloudName || "").trim(),
-    uploadPreset: String(saved.uploadPreset || CLOUDINARY_DEFAULTS.uploadPreset || "").trim(),
-    folder: String(saved.folder ?? CLOUDINARY_DEFAULTS.folder ?? "menu-items").trim(),
-    signedEndpoint: String(saved.signedEndpoint || CLOUDINARY_DEFAULTS.signedEndpoint || "").trim()
+    cloudName: String(pick("cloudName", CLOUDINARY_DEFAULTS.cloudName) ?? "").trim(),
+    uploadPreset: String(pick("uploadPreset", CLOUDINARY_DEFAULTS.uploadPreset) ?? "").trim(),
+    folder: String(pick("folder", CLOUDINARY_DEFAULTS.folder ?? "menu-items") ?? "").trim(),
+    signedEndpoint: String(pick("signedEndpoint", CLOUDINARY_DEFAULTS.signedEndpoint) ?? "").trim()
   };
 }
 
@@ -583,11 +789,39 @@ function getActivePinHash() {
     const saved = localStorage.getItem(staffPinHashKey);
     if (saved && /^[a-f0-9]{64}$/i.test(saved.trim())) return saved.trim().toLowerCase();
   } catch { /* Ignore storage errors. */ }
+  const siteHash = typeof getSiteConfig === "function" ? getSiteConfig().staffPinHash : "";
+  if (typeof siteHash === "string" && /^[a-f0-9]{64}$/i.test(siteHash.trim())) {
+    return siteHash.trim().toLowerCase();
+  }
   return STAFF_DEFAULT_PIN_HASH;
 }
 
 function isUsingDefaultPin() {
   return getActivePinHash() === STAFF_DEFAULT_PIN_HASH;
+}
+
+function readPinLockState() {
+  try {
+    const raw = localStorage.getItem(staffPinLockKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const lockoutUntil = Number(parsed?.lockoutUntil) || 0;
+      const attempts = Math.max(0, Math.floor(Number(parsed?.attempts) || 0));
+      if (lockoutUntil > Date.now()) return { attempts: 0, lockoutUntil };
+      return { attempts, lockoutUntil: 0 };
+    }
+  } catch { /* Ignore storage errors. */ }
+  return { attempts: 0, lockoutUntil: 0 };
+}
+
+function savePinLockState(attempts, lockoutUntil) {
+  try {
+    if (!attempts && (!lockoutUntil || lockoutUntil <= Date.now())) {
+      localStorage.removeItem(staffPinLockKey);
+    } else {
+      localStorage.setItem(staffPinLockKey, JSON.stringify({ attempts, lockoutUntil }));
+    }
+  } catch { /* Ignore storage errors. */ }
 }
 
 function readStaffSessionUnlocked() {

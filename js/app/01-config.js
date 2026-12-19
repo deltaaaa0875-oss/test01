@@ -8,7 +8,9 @@ const corruptBackupKey = "krua-na-soi-corrupt-backup";
 const cloudinaryConfigKey = "krua-na-soi-cloudinary";
 const sheetsConfigKey = "krua-na-soi-sheets-config";
 const sheetsQueueKey = "krua-na-soi-sheet-queue";
+const voiceConfigKey = "krua-na-soi-voice-config";
 const staffPinHashKey = "krua-na-soi-staff-pin-hash";
+const staffPinLockKey = "krua-na-soi-staff-pin-lock";
 const staffSessionKey = "krua-na-soi-staff-unlocked";
 const staffCartSessionKey = "krua-na-soi-staff-cart";
 const lastCustomerTableKey = "krua-na-soi-last-table";
@@ -19,6 +21,7 @@ const DEFAULT_TABLE_COUNT = 8;
 const MIN_TABLE_COUNT = 1;
 const MAX_TABLE_COUNT = 50;
 const SALES_PAGE_SIZE = 25;
+const SHEETS_MAX_AUTO_ATTEMPTS = 5;
 const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
 const STORAGE_WARN_RATIO = 0.75;
 const PIN_SALT = "krua-na-soi-pin-v1:";
@@ -43,6 +46,26 @@ const CLOUDINARY_DEFAULTS = {
   folder: "menu-items",
   signedEndpoint: ""
 };
+
+function getSiteConfig() {
+  return (typeof window !== "undefined" && window.POS_SITE_CONFIG && typeof window.POS_SITE_CONFIG === "object" && !Array.isArray(window.POS_SITE_CONFIG))
+    ? window.POS_SITE_CONFIG
+    : {};
+}
+
+function hasConfiguredSiteConfig() {
+  const cfg = getSiteConfig();
+  if (typeof cfg.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(cfg.staffPinHash.trim())) return true;
+  if (cfg.cloudinary && typeof cfg.cloudinary === "object" && (String(cfg.cloudinary.cloudName || "").trim() || String(cfg.cloudinary.signedEndpoint || "").trim())) return true;
+  if (cfg.sheets && typeof cfg.sheets === "object" && String(cfg.sheets.webAppUrl || "").trim()) return true;
+  if (Array.isArray(cfg.menu) && cfg.menu.length > 0) return true;
+  if (cfg.productionMode === true) return true;
+  if (cfg.tableCount !== undefined && cfg.tableCount !== null && String(cfg.tableCount).trim() !== "") {
+    const tc = Number(cfg.tableCount);
+    if (Number.isFinite(tc) && tc !== DEFAULT_TABLE_COUNT) return true;
+  }
+  return false;
+}
 
 const categories = ["จานหลัก", "ของทานเล่น", "เครื่องดื่ม", "ของหวาน"];
 
@@ -131,5 +154,7 @@ const icons = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   sync: '<path d="M21 12a9 9 0 0 0-15.36-6.36L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.36 6.36L21 16"/><path d="M16 16h5v5"/>',
-  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>'
+  archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4V5Zm4.54 3.46a5 5 0 0 1 0 7.08m2.83-9.91a9 9 0 0 1 0 12.74"/>',
+  volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5Zm11 4-6 6m0-6 6 6"/>'
 };

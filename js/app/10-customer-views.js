@@ -51,15 +51,15 @@ function customerView(state) {
     <header class="customer-head">
       <div class="brand"><span class="brand-mark">${icon("logo")}</span><strong>${t("brandName")}</strong></div>
       <div class="customer-head-actions">
-        ${langSwitcher("customer-lang")}
         <span class="customer-table">${t("tableName", { table: customerTable })}</span>
         <button class="button customer-orders" data-action="my-orders" aria-label="${escapeHtml(t("customerOrdersAria", { table: customerTable, count: orders.length }))}">
-          ${icon("receipt")} ${t("customerOrdersBtn")}${orders.length ? `<span aria-hidden="true">${orders.length}</span>` : ""}
+          ${icon("receipt")} ${t("customerOrdersBtn")}${orders.length ? `<span data-badge-key="customerOrders" aria-hidden="true">${orders.length}</span>` : ""}
         </button>
       </div>
     </header>
     <main class="customer-main">
       <section class="customer-hero">
+        <div class="hero-lang-wrap">${langSwitcher("customer-lang")}</div>
         <div><h1>${t("customerHeroTitle")}</h1><p>${t("customerHeroDesc")}</p></div>
       </section>
       <div class="customer-menu-head">
@@ -71,6 +71,6 @@ function customerView(state) {
       </div>
       <div class="food-grid" id="customer-food-grid">${customerMenuGrid(state)}</div>
     </main>
-    ${qty ? `<div class="cart-bar"><button class="button primary full" data-action="cart">${icon("bag")} <span>${t("viewCartBtn")} <small>${t("dotItemsCount", { qty })}</small></span><strong>${money(total(chosen))}</strong></button></div>` : ""}
+    ${qty ? `<div class="cart-bar"><button class="button primary full" data-action="cart">${icon("bag")} <span>${t("viewCartBtn")} <small data-badge-key="customerCart">${t("dotItemsCount", { qty })}</small></span><strong>${money(total(chosen))}</strong></button></div>` : ""}
   </div>`;
 }

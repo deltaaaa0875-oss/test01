@@ -74,21 +74,29 @@ function renderMenuCard(item, { action, qty, cardAriaKey, badgeKey }) {
 }
 
 function renderCartEntry(line, { qtyPrefix, editAction }) {
-  return `<div class="cart-entry">
-    <div class="cart-row">
-      <div class="cart-dish-head">
-        ${photo(line, "cart-thumb")}
-        <div>
-          <strong>${escapeHtml(itemName(line))}</strong>
-          <small>${money(line.price * line.qty)}</small>
+  return `<div class="swipe-wrap">
+    <div class="swipe-surface">
+      <div class="cart-entry">
+        <div class="cart-row">
+          <div class="cart-dish-head">
+            ${photo(line, "cart-thumb")}
+            <div>
+              <strong>${escapeHtml(itemName(line))}</strong>
+              <small>${money(line.price * line.qty)}</small>
+            </div>
+          </div>
+          ${quantityControl(line, line.qty, qtyPrefix, line.lineId)}
+        </div>
+        <div class="inline-badges">${renderServingBadge(Boolean(line.takeaway))}${renderItemBadges(line)}</div>
+        ${line.note ? `<small class="order-note">${t("notePrefix")} ${escapeHtml(itemNoteText(line.note))}</small>` : ""}
+        <div class="cart-entry-actions">
+          <button type="button" class="split-note-btn" data-action="${editAction}" data-value="${line.lineId}">${icon("edit")} ${t("editOptionsBtn")}</button>
         </div>
       </div>
-      ${quantityControl(line, line.qty, qtyPrefix, line.lineId)}
     </div>
-    <div class="inline-badges">${renderServingBadge(Boolean(line.takeaway))}${renderItemBadges(line)}</div>
-    ${line.note ? `<small class="order-note">${t("notePrefix")} ${escapeHtml(itemNoteText(line.note))}</small>` : ""}
-    <div class="cart-entry-actions">
-      <button type="button" class="split-note-btn" data-action="${editAction}" data-value="${line.lineId}">${icon("edit")} ${t("editOptionsBtn")}</button>
+    <div class="swipe-tray">
+      <button type="button" class="swipe-action-btn is-edit" data-action="${editAction}" data-value="${line.lineId}" aria-label="${escapeHtml(t("editOptionsBtn"))}">${icon("edit")}<span>${t("swipeEditBtn")}</span></button>
+      <button type="button" class="swipe-action-btn is-delete" data-action="${qtyPrefix}-remove" data-value="${line.lineId}" aria-label="${escapeHtml(t("removeItemAria", { name: itemName(line) }))}">${icon("trash")}<span>${t("swipeDeleteBtn")}</span></button>
     </div>
   </div>`;
 }
@@ -97,12 +105,25 @@ function renderSheetSyncBadge() {
   if (!isSheetSyncConfigured()) return "";
   const pending = getSheetQueueCount();
   if (ui.sheetSyncing) {
-    return `<button type="button" id="sheet-sync-pill" class="sync-pill is-syncing" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsTitle"))}">${icon("sync")}<span>${t("sheetsSyncingBadge")}</span></button>`;
+    return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-syncing" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsTitle"))}">${icon("sync")}<span>${t("sheetsSyncingBadge")}</span></button>`;
   }
   if (pending > 0) {
-    return `<button type="button" id="sheet-sync-pill" class="sync-pill is-pending" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsPendingTitle"))}">${icon("sync")}<span>${t("sheetsPendingBadge", { count: pending })}</span></button>`;
+    return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-pending" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsPendingTitle"))}">${icon("sync")}<span>${t("sheetsPendingBadge", { count: pending })}</span></button>`;
   }
-  return `<button type="button" id="sheet-sync-pill" class="sync-pill is-ok" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsSyncedTitle"))}">${icon("sync")}<span>${t("sheetsSyncedBadge")}</span></button>`;
+  return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-ok" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsSyncedTitle"))}">${icon("sync")}<span>${t("sheetsSyncedBadge")}</span></button>`;
+}
+
+function renderVoiceTogglePill() {
+  if (!isVoiceSupported()) {
+    return `<button type="button" data-voice-toggle-pill="1" class="voice-pill is-off" disabled title="${escapeHtml(t("voiceUnsupportedWarn"))}">${icon("volumeOff")}<span>${t("voicePillUnsupported")}</span></button>`;
+  }
+  const cfg = readVoiceConfig();
+  const speaking = Boolean(ui.voiceSpeaking);
+  const cls = speaking ? "is-speaking" : (cfg.enabled ? "is-on" : "is-off");
+  const glyph = speaking || cfg.enabled ? "volume" : "volumeOff";
+  const label = speaking ? t("voicePillSpeaking") : (cfg.enabled ? t("voicePillOn") : t("voicePillOff"));
+  const ariaPressed = speaking || cfg.enabled;
+  return `<button type="button" data-voice-toggle-pill="1" class="voice-pill ${cls}" data-action="toggle-voice" aria-pressed="${ariaPressed}" title="${escapeHtml(t("voicePillToggleTitle"))}">${icon(glyph)}<span>${label}</span></button>`;
 }
 
 function syncToastPosition(state = readState()) {
@@ -116,20 +137,73 @@ function syncToastPosition(state = readState()) {
   toast.classList.toggle("above-cart", hasCustomerBar || hasStaffMobileBar);
 }
 
-function dismissToast(clearText = false) {
+function commitPendingUndoSideEffect() {
+  const fn = ui.pendingUndo?.onCommit;
+  if (typeof fn === "function") {
+    ui.pendingUndo.onCommit = null;
+    try { fn(); } catch { /* Isolate side-effect errors. */ }
+  }
+}
+
+let toastPopoverHideTimer;
+
+function hideToastPopoverNow() {
+  clearTimeout(toastPopoverHideTimer);
+  toastPopoverHideTimer = undefined;
+  try {
+    if (
+      typeof toast.hidePopover === "function"
+      && (typeof toast.matches !== "function" || toast.matches(":popover-open"))
+    ) {
+      toast.hidePopover();
+    }
+  } catch { /* Ignore unsupported popover environments. */ }
+}
+
+function dismissToast(clearText = false, { commitPending = true } = {}) {
+  if (commitPending) commitPendingUndoSideEffect();
   ui.pendingUndo = null;
   clearTimeout(ui.toastTimer);
+  clearTimeout(toastPopoverHideTimer);
+  toastPopoverHideTimer = undefined;
   undoButton.hidden = dismissToastButton.hidden = true;
-  toast.classList.remove("visible");
-  if (clearText) toastMessage.textContent = "";
+  toast.classList.remove("visible", "has-undo");
+  if (clearText) {
+    toastMessage.textContent = "";
+    hideToastPopoverNow();
+  } else {
+    toastPopoverHideTimer = setTimeout(() => {
+      toastPopoverHideTimer = undefined;
+      if (!toast.classList.contains("visible")) {
+        hideToastPopoverNow();
+      }
+    }, 220);
+  }
 }
 
 function showToast(message, undo) {
+  commitPendingUndoSideEffect();
   ui.pendingUndo = undo;
+  clearTimeout(toastPopoverHideTimer);
+  toastPopoverHideTimer = undefined;
   undoButton.hidden = !undo;
   dismissToastButton.hidden = !undo;
   toastMessage.textContent = message;
   syncToastPosition();
+  toast.classList.toggle("has-undo", Boolean(undo));
+  if (undo) {
+    toast.style.setProperty("--toast-duration", "8000ms");
+    toast.classList.remove("visible");
+    void toast.offsetWidth;
+  }
+  try {
+    if (typeof toast.showPopover === "function") {
+      if (typeof toast.matches === "function" && toast.matches(":popover-open")) {
+        toast.hidePopover();
+      }
+      toast.showPopover();
+    }
+  } catch { /* Ignore unsupported popover environments. */ }
   toast.classList.add("visible");
   clearTimeout(ui.toastTimer);
   ui.toastTimer = setTimeout(() => dismissToast(false), undo ? 8000 : 3200);

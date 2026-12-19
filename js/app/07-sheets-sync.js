@@ -27,6 +27,11 @@ const ITEMS_HEADERS = [
   "ยอดรวมรายการ (บาท)", "หมายเหตุ", "สถานะรายการ", "SyncKey"
 ];
 
+function safeCell(val) {
+  const str = String(val == null ? "" : val);
+  return /^[\\s]*[=+\\-@\\t\\r]/.test(str) ? "'" + str : str;
+}
+
 function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
@@ -85,19 +90,19 @@ function doPost(e) {
       existingKeys.add(key);
 
       newOrderRows.push([
-        syncedAtIso, bill.dateTimeBkk || "", bill.orderNo || "", String(bill.table || ""),
-        bill.status || "", bill.paymentMethod || "", Number(bill.dishCount) || 0,
-        Number(bill.netTotal) || 0, bill.itemsSummary || "", key
+        syncedAtIso, safeCell(bill.dateTimeBkk || ""), safeCell(bill.orderNo || ""), safeCell(String(bill.table || "")),
+        safeCell(bill.status || ""), safeCell(bill.paymentMethod || ""), Number(bill.dishCount) || 0,
+        Number(bill.netTotal) || 0, safeCell(bill.itemsSummary || ""), key
       ]);
 
       const items = Array.isArray(bill.items) ? bill.items : [];
       for (let j = 0; j < items.length; j++) {
         const item = items[j];
         newItemRows.push([
-          bill.dateTimeBkk || "", bill.orderNo || "", String(bill.table || ""),
-          item.itemId || "", item.name || "", item.size || "", item.noodle || "",
-          item.servingType || "", Number(item.qty) || 0, Number(item.unitPrice) || 0,
-          Number(item.lineTotal) || 0, item.note || "", item.status || "", key
+          safeCell(bill.dateTimeBkk || ""), safeCell(bill.orderNo || ""), safeCell(String(bill.table || "")),
+          safeCell(item.itemId || ""), safeCell(item.name || ""), safeCell(item.size || ""), safeCell(item.noodle || ""),
+          safeCell(item.servingType || ""), Number(item.qty) || 0, Number(item.unitPrice) || 0,
+          Number(item.lineTotal) || 0, safeCell(item.note || ""), safeCell(item.status || ""), key
         ]);
       }
     }
@@ -117,15 +122,35 @@ function doPost(e) {
 }`;
 
 function readSheetConfig() {
-  let saved = {};
+  const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
+  const siteSheets = siteCfg.sheets && typeof siteCfg.sheets === "object" && !Array.isArray(siteCfg.sheets)
+    ? siteCfg.sheets
+    : {};
+  let saved = null;
   try {
     const raw = localStorage.getItem(sheetsConfigKey);
-    if (raw) saved = JSON.parse(raw) || {};
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        saved = parsed;
+      }
+    }
   } catch { /* Ignore storage errors. */ }
+
+  const webAppUrl = saved && saved.webAppUrl !== undefined
+    ? saved.webAppUrl
+    : (siteSheets.webAppUrl !== undefined ? siteSheets.webAppUrl : "");
+  const secretToken = saved && saved.secretToken !== undefined
+    ? saved.secretToken
+    : (siteSheets.secretToken !== undefined ? siteSheets.secretToken : "");
+  const autoSync = saved && typeof saved.autoSync === "boolean"
+    ? saved.autoSync
+    : (typeof siteSheets.autoSync === "boolean" ? siteSheets.autoSync : true);
+
   return {
-    webAppUrl: String(saved.webAppUrl || "").trim(),
-    secretToken: String(saved.secretToken || "").trim(),
-    autoSync: saved.autoSync !== false
+    webAppUrl: String(webAppUrl ?? "").trim(),
+    secretToken: String(secretToken ?? "").trim(),
+    autoSync
   };
 }
 
@@ -188,14 +213,14 @@ function buildSheetOrderPayload(order) {
 
   const items = (order.items || []).map(item => ({
     itemId: item.itemId || "",
-    name: item.name || "",
+    name: sanitizeSpreadsheetText(item.name || ""),
     size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : "",
     noodle: item.noodle && noodleMap[item.noodle] ? noodleMap[item.noodle].label : "",
     servingType: item.takeaway ? "กลับบ้าน" : "ทานที่ร้าน",
     qty: Number(item.qty) || 0,
     unitPrice: roundMoney(item.price),
     lineTotal: item.voided ? 0 : roundMoney(item.price * item.qty),
-    note: item.note || "",
+    note: sanitizeSpreadsheetText(item.note || ""),
     status: item.voided ? "ยกเลิก" : "ปกติ"
   }));
 
@@ -208,7 +233,7 @@ function buildSheetOrderPayload(order) {
     paymentMethod: isVoid ? "-" : paymentMethods[payKey][0],
     dishCount: isVoid ? 0 : activeItemCount(order.items),
     netTotal: isVoid ? 0 : total(order.items),
-    itemsSummary: items.map(it => `${it.name} x${it.qty}${it.status === "ยกเลิก" ? " [ยกเลิก]" : ""}`).join(", "),
+    itemsSummary: sanitizeSpreadsheetText(items.map(it => `${it.name} x${it.qty}${it.status === "ยกเลิก" ? " [ยกเลิก]" : ""}`).join(", ")),
     items
   };
 }
@@ -262,9 +287,21 @@ async function flushSheetQueue({ batchSize = 25, silent = true } = {}) {
     return { ok: false, skipped: true, synced: 0, remaining: getSheetQueueCount() };
   }
 
-  let queue = readSheetQueue();
-  if (!queue.length) {
+  let allQueue = readSheetQueue();
+  if (!allQueue.length) {
     return { ok: true, synced: 0, remaining: 0 };
+  }
+
+  // Manual flush resets retry attempts; background auto-flush skips permanently failing items.
+  if (!silent) {
+    allQueue = allQueue.map(entry => ({ ...entry, attempts: 0 }));
+    saveSheetQueue(allQueue);
+  }
+  let queue = silent
+    ? allQueue.filter(entry => (entry.attempts || 0) < SHEETS_MAX_AUTO_ATTEMPTS)
+    : allQueue;
+  if (!queue.length) {
+    return { ok: false, skipped: true, synced: 0, remaining: allQueue.length };
   }
 
   ui.sheetSyncing = true;
@@ -294,15 +331,18 @@ async function flushSheetQueue({ batchSize = 25, silent = true } = {}) {
       }
 
       const sentKeys = new Set(batch.map(entry => entry.syncKey));
-      queue = readSheetQueue().filter(entry => !sentKeys.has(entry.syncKey));
-      saveSheetQueue(queue);
+      const remainingAll = readSheetQueue().filter(entry => !sentKeys.has(entry.syncKey));
+      saveSheetQueue(remainingAll);
+      queue = silent
+        ? remainingAll.filter(entry => (entry.attempts || 0) < SHEETS_MAX_AUTO_ATTEMPTS)
+        : remainingAll;
       totalSynced += Number(data.inserted) || 0;
       totalSkipped += Number(data.skipped) || 0;
     }
 
     ui.sheetLastSyncedAt = Date.now();
     ui.sheetLastError = "";
-    return { ok: true, synced: totalSynced, skipped: totalSkipped, remaining: 0 };
+    return { ok: true, synced: totalSynced, skipped: totalSkipped, remaining: getSheetQueueCount() };
   } catch (err) {
     const updated = readSheetQueue().map(entry => ({ ...entry, attempts: (entry.attempts || 0) + 1 }));
     saveSheetQueue(updated);
@@ -337,9 +377,10 @@ async function testSheetWebhookConnection(cfg = readSheetConfig()) {
 }
 
 function refreshSheetSyncIndicators() {
-  const pill = document.querySelector("#sheet-sync-pill");
-  if (pill && typeof renderSheetSyncBadge === "function") {
-    pill.outerHTML = renderSheetSyncBadge();
+  if (typeof document !== "undefined" && typeof renderSheetSyncBadge === "function") {
+    document.querySelectorAll("[data-sheet-sync-pill], #sheet-sync-pill").forEach(pill => {
+      pill.outerHTML = renderSheetSyncBadge();
+    });
   }
   if (dialog?.open && dialog.querySelector("#settings-sheets-form") && typeof systemSettingsModal === "function") {
     systemSettingsModal(readState(), "sheets");
