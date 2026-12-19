@@ -2745,11 +2745,17 @@ function renderBackendSyncBadge() {
   }
 
   const titleBase = bt("backendPillTitle", null, "Cloud Sync");
-  const titleText = status.lastError ? `${titleBase}: ${status.lastError}` : titleBase;
+  const titleText = status.lastError
+    ? `${titleBase} · ${label} (${status.lastError})`
+    : `${titleBase} · ${label}`;
   const safeTitle = typeof escapeHtml === "function" ? escapeHtml(titleText) : titleText;
   const glyph = typeof icon === "function" ? icon("cloud") : "";
+  const countBadge = pending > 0
+    ? `<em class="pill-count">${pending > 99 ? "99+" : pending}</em>`
+    : '<i class="pill-dot" aria-hidden="true"></i>';
+  const countCls = pending > 0 ? " has-count" : "";
 
-  return `<button type="button" data-backend-sync-pill="1" class="backend-pill ${cls}" data-action="open-settings" data-value="cloud" title="${safeTitle}">${glyph}<span>${label}</span></button>`;
+  return `<button type="button" data-backend-sync-pill="1" class="status-icon-btn backend-pill ${cls}${countCls}" data-action="open-settings" data-value="cloud" aria-label="${safeTitle}" data-tip="${safeTitle}">${glyph}${countBadge}</button>`;
 }
 
 function refreshBackendSyncIndicators() {

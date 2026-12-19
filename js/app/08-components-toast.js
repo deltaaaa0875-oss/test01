@@ -105,25 +105,32 @@ function renderSheetSyncBadge() {
   if (!isSheetSyncConfigured()) return "";
   const pending = getSheetQueueCount();
   if (ui.sheetSyncing) {
-    return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-syncing" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsTitle"))}">${icon("sync")}<span>${t("sheetsSyncingBadge")}</span></button>`;
+    const tip = `${t("sheetsTitle")} · ${t("sheetsSyncingBadge")}`;
+    return `<button type="button" data-sheet-sync-pill="1" class="status-icon-btn sync-pill is-syncing" data-action="open-settings" data-value="sheets" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("sheet")}<i class="pill-dot" aria-hidden="true"></i></button>`;
   }
   if (pending > 0) {
-    return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-pending" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsPendingTitle"))}">${icon("sync")}<span>${t("sheetsPendingBadge", { count: pending })}</span></button>`;
+    const tip = `${t("sheetsPendingTitle")} · ${t("sheetsPendingBadge", { count: pending })}`;
+    const countLabel = pending > 99 ? "99+" : String(pending);
+    return `<button type="button" data-sheet-sync-pill="1" class="status-icon-btn sync-pill is-pending has-count" data-action="open-settings" data-value="sheets" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("sheet")}<em class="pill-count">${countLabel}</em></button>`;
   }
-  return `<button type="button" data-sheet-sync-pill="1" class="sync-pill is-ok" data-action="open-settings" data-value="sheets" title="${escapeHtml(t("sheetsSyncedTitle"))}">${icon("sync")}<span>${t("sheetsSyncedBadge")}</span></button>`;
+  const tip = `${t("sheetsSyncedBadge")} · ${t("sheetsSyncedTitle")}`;
+  return `<button type="button" data-sheet-sync-pill="1" class="status-icon-btn sync-pill is-ok" data-action="open-settings" data-value="sheets" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("sheet")}<i class="pill-dot" aria-hidden="true"></i></button>`;
 }
 
 function renderVoiceTogglePill() {
   if (!isVoiceSupported()) {
-    return `<button type="button" data-voice-toggle-pill="1" class="voice-pill is-off" disabled title="${escapeHtml(t("voiceUnsupportedWarn"))}">${icon("volumeOff")}<span>${t("voicePillUnsupported")}</span></button>`;
+    const tip = `${t("voicePillUnsupported")} · ${t("voiceUnsupportedWarn")}`;
+    return `<button type="button" data-voice-toggle-pill="1" class="status-icon-btn voice-pill is-off" disabled aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon("volumeOff")}</button>`;
   }
   const cfg = readVoiceConfig();
   const speaking = Boolean(ui.voiceSpeaking);
   const cls = speaking ? "is-speaking" : (cfg.enabled ? "is-on" : "is-off");
   const glyph = speaking || cfg.enabled ? "volume" : "volumeOff";
   const label = speaking ? t("voicePillSpeaking") : (cfg.enabled ? t("voicePillOn") : t("voicePillOff"));
+  const tip = `${label} · ${t("voicePillToggleTitle")}`;
   const ariaPressed = speaking || cfg.enabled;
-  return `<button type="button" data-voice-toggle-pill="1" class="voice-pill ${cls}" data-action="toggle-voice" aria-pressed="${ariaPressed}" title="${escapeHtml(t("voicePillToggleTitle"))}">${icon(glyph)}<span>${label}</span></button>`;
+  const dot = speaking || cfg.enabled ? '<i class="pill-dot" aria-hidden="true"></i>' : "";
+  return `<button type="button" data-voice-toggle-pill="1" class="status-icon-btn voice-pill ${cls}" data-action="toggle-voice" aria-pressed="${ariaPressed}" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon(glyph)}${dot}</button>`;
 }
 
 function syncToastPosition(state = readState()) {

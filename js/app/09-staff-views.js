@@ -78,9 +78,11 @@ function staffLayout(content, state = readState()) {
       <div class="sidebar-top-row">
         <div class="brand">${renderLogo()}</div>
         <div class="mobile-header-actions">
-          ${renderVoiceTogglePill()}
-          ${renderSheetSyncBadge()}
-          ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
+          <div class="status-dock" role="group">
+            ${renderVoiceTogglePill()}
+            ${renderSheetSyncBadge()}
+            ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
+          </div>
           <button type="button" class="icon-button mobile-hdr-btn" data-action="qr" aria-label="${escapeHtml(t("orderQr"))}" title="${escapeHtml(t("orderQr"))}">${icon("qr")}</button>
           <button type="button" class="icon-button mobile-hdr-btn" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}" title="${escapeHtml(t("settingsBtn"))}">${icon("settings")}</button>
           <button type="button" class="icon-button mobile-hdr-btn" data-action="lock-staff" aria-label="${escapeHtml(t("lockPosAria"))}" title="${escapeHtml(t("lockPosAria"))}">${icon("lock")}</button>
@@ -104,9 +106,11 @@ function staffLayout(content, state = readState()) {
       <header class="topbar">
         <div class="breadcrumb"><span>${t("posBreadcrumb")}</span>${icon("chevron")}${breadcrumbEnd}</div>
         <div class="top-actions">
-          ${renderVoiceTogglePill()}
-          ${renderSheetSyncBadge()}
-          ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
+          <div class="status-dock" role="group">
+            ${renderVoiceTogglePill()}
+            ${renderSheetSyncBadge()}
+            ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
+          </div>
           ${langSwitcher("staff-lang")}
           <button class="button secondary top-settings" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}">${icon("settings")}<span>${t("settingsShort")}</span></button>
           <button class="button secondary top-customer" data-action="customer" aria-label="${t("viewCustomerPage")}">${icon("phone")}<span>${t("customerPageShort")}</span></button>
