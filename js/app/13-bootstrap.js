@@ -308,6 +308,52 @@ function handleSettingsFormSubmit(event) {
     return;
   }
 
+  if (formId === "settings-cloud-form") {
+    const cfg = typeof readLiveCloudFormConfig === "function"
+      ? readLiveCloudFormConfig(event.target)
+      : {
+          provider: String(form.get("provider") || "local").trim(),
+          supabaseUrl: String(form.get("supabaseUrl") || "").trim(),
+          supabaseAnonKey: String(form.get("supabaseAnonKey") || "").trim(),
+          storeId: String(form.get("storeId") || "default").trim() || "default",
+          restBaseUrl: String(form.get("restBaseUrl") || "").trim(),
+          restPollMs: Number(form.get("restPollMs")) || 5000
+        };
+    const supabaseUrlEl = event.target.elements.namedItem("supabaseUrl");
+    const restUrlEl = event.target.elements.namedItem("restBaseUrl");
+    if (cfg.provider === "supabase" && cfg.supabaseUrl && !/^https?:\/\/\S+$/i.test(cfg.supabaseUrl)) {
+      if (typeof setFieldValidation === "function" && supabaseUrlEl) {
+        setFieldValidation(supabaseUrlEl, { valid: false, message: t("valUrlInvalid") });
+      }
+      supabaseUrlEl?.focus?.();
+      showToast(t("valUrlInvalid"));
+      return;
+    }
+    if (cfg.provider === "rest" && cfg.restBaseUrl && !/^https?:\/\/\S+$/i.test(cfg.restBaseUrl)) {
+      if (typeof setFieldValidation === "function" && restUrlEl) {
+        setFieldValidation(restUrlEl, { valid: false, message: t("valUrlInvalid") });
+      }
+      restUrlEl?.focus?.();
+      showToast(t("valUrlInvalid"));
+      return;
+    }
+    if (typeof saveBackendConfig === "function") saveBackendConfig(cfg);
+    if (typeof initConfiguredBackendAdapter === "function") {
+      Promise.resolve(initConfiguredBackendAdapter()).finally(() => {
+        if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+        render();
+        if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
+          systemSettingsModal(readState(), "cloud");
+        }
+      });
+    }
+    if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+    render();
+    systemSettingsModal(readState(), "cloud");
+    showToast(t("toastSettingsSaved"));
+    return;
+  }
+
   if (formId === "settings-upload-form") {
     const signedEndpointEl = event.target.elements.namedItem("signedEndpoint");
     if (typeof validateFormField === "function" && signedEndpointEl && !validateFormField(signedEndpointEl)) {
@@ -425,6 +471,15 @@ function handleInput(event) {
   if ((name === "webAppUrl" || name === "signedEndpoint" || name === "neuralEndpoint") && typeof validateFormField === "function") {
     validateFormField(event.target);
   }
+  if ((name === "supabaseUrl" || name === "restBaseUrl") && typeof setFieldValidation === "function") {
+    const trimmed = String(value || "").trim();
+    if (!trimmed) {
+      setFieldValidation(event.target, { valid: true, message: "", neutral: true });
+    } else {
+      const ok = /^https?:\/\/\S+$/i.test(trimmed);
+      setFieldValidation(event.target, { valid: ok, message: ok ? "" : t("valUrlInvalid") });
+    }
+  }
 }
 
 async function handleImageFileChange(fileInput) {
@@ -506,6 +561,8 @@ async function handleImportSettingsFile(fileInput) {
     saveAndRender(result.state, t("toastSettingsImported"));
     if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
     if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
+    if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     systemSettingsModal(result.state, "data");
   } catch (err) {
     showToast(err?.message || t("toastSettingsImportErr"));
@@ -538,6 +595,8 @@ async function handleImportJsonFile(fileInput) {
     if (appliedBackupConfig) {
       if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
       if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
+      if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     }
     if (dialog.open) systemSettingsModal(restored, "data");
   } catch (err) {
@@ -568,6 +627,17 @@ async function handleChange(event) {
   }
   if (target.name === "image" && target.closest?.("#menu-form")) {
     resetUploadPreviewUI();
+    return;
+  }
+  if (target.id === "backend-provider-select") {
+    const cloudForm = target.closest?.("#settings-cloud-form");
+    if (cloudForm) {
+      const provider = target.value;
+      const supaPanel = cloudForm.querySelector("#backend-supabase-panel");
+      const restPanel = cloudForm.querySelector("#backend-rest-panel");
+      if (supaPanel) supaPanel.hidden = provider !== "supabase";
+      if (restPanel) restPanel.hidden = provider !== "rest";
+    }
     return;
   }
   const voiceForm = target.closest?.("#settings-voice-form");
@@ -665,14 +735,23 @@ document.addEventListener("input", handleInput);
 document.addEventListener("change", handleChange);
 document.addEventListener("error", handleImageError, true);
 DataStore.subscribe(handleExternalStateSync);
+if (typeof DataStore.subscribeSyncStatus === "function") {
+  DataStore.subscribeSyncStatus(() => {
+    if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+  });
+}
 window.addEventListener("online", () => {
   if (!customerTable && !invalidTable) flushSheetQueue();
+  if (typeof flushBackendWriteQueue === "function") flushBackendWriteQueue();
 });
 window.addEventListener("beforeunload", () => {
   commitPendingUndoSideEffect();
 });
 
 syncDocumentLang();
+if (typeof initConfiguredBackendAdapter === "function") {
+  initConfiguredBackendAdapter();
+}
 syncKnownOrderIds(readState());
 render();
 if (typeof UXInteractions === "object" && UXInteractions?.init) UXInteractions.init();

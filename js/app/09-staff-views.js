@@ -76,6 +76,7 @@ function staffLayout(content, state = readState()) {
         <div class="mobile-header-actions">
           ${renderVoiceTogglePill()}
           ${renderSheetSyncBadge()}
+          ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
           <button type="button" class="icon-button mobile-hdr-btn" data-action="qr" aria-label="${escapeHtml(t("orderQr"))}" title="${escapeHtml(t("orderQr"))}">${icon("qr")}</button>
           <button type="button" class="icon-button mobile-hdr-btn" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}" title="${escapeHtml(t("settingsBtn"))}">${icon("settings")}</button>
           <button type="button" class="icon-button mobile-hdr-btn" data-action="lock-staff" aria-label="${escapeHtml(t("lockPosAria"))}" title="${escapeHtml(t("lockPosAria"))}">${icon("lock")}</button>
@@ -101,6 +102,7 @@ function staffLayout(content, state = readState()) {
         <div class="top-actions">
           ${renderVoiceTogglePill()}
           ${renderSheetSyncBadge()}
+          ${typeof renderBackendSyncBadge === "function" ? renderBackendSyncBadge() : ""}
           ${langSwitcher("staff-lang")}
           <button class="button secondary top-settings" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}">${icon("settings")}<span>${t("settingsShort")}</span></button>
           <button class="button secondary top-customer" data-action="customer" aria-label="${t("viewCustomerPage")}">${icon("phone")}<span>${t("customerPageShort")}</span></button>
@@ -376,7 +378,7 @@ function staffOrderView(state) {
         </div>
         <div class="order-footer">
           <div class="total"><span>${t("totalWithCount", { qty })}</span><strong>${money(cartTotal)}</strong></div>
-          <button type="button" class="button primary full staff-submit-btn" data-action="staff-submit-order" ${qty ? "" : "disabled"}>${icon("check")} ${t("submitTableOrderBtn", { table: ui.staffOrderTable })}</button>
+          <button type="button" class="button primary full staff-submit-btn" data-action="staff-submit-order" ${qty && !ui.orderSubmitting ? "" : "disabled"}>${icon("check")} ${t("submitTableOrderBtn", { table: ui.staffOrderTable })}</button>
         </div>
       </aside>
     </div>

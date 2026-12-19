@@ -19,6 +19,14 @@ window.POS_SITE_CONFIG = {
     autoSync: true,
     secretToken: ""
   },
+  backend: {
+    provider: "supabase",
+    supabaseUrl: "https://cijpplgcjptihagjysqg.supabase.co",
+    supabaseAnonKey: "sb_publishable_T2rl1cz00zMrTqFXRRBgBw_0KekOz73",
+    storeId: "default",
+    restBaseUrl: "",
+    restPollMs: 5000
+  },
   voice: {
     engine: "browser",
     enabled: true,

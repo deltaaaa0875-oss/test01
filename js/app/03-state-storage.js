@@ -256,6 +256,46 @@ const DataStore = (() => {
   let isLoaded = false;
   let unsubscribeAdapter = null;
   const listeners = new Set();
+  const syncStatusListeners = new Set();
+
+  function defaultSyncStatus() {
+    return {
+      provider: "local",
+      state: "local",
+      pendingCount: 0,
+      lastSyncedAt: null,
+      lastError: "",
+      authEmail: ""
+    };
+  }
+
+  function getSyncStatus() {
+    if (adapter && typeof adapter.getSyncStatus === "function") {
+      try {
+        const status = adapter.getSyncStatus();
+        if (status && typeof status === "object") {
+          return { ...defaultSyncStatus(), ...status };
+        }
+      } catch { /* Fall back to default sync status. */ }
+    }
+    return defaultSyncStatus();
+  }
+
+  function notifySyncStatus(status) {
+    const payload = status && typeof status === "object"
+      ? { ...defaultSyncStatus(), ...status }
+      : getSyncStatus();
+    syncStatusListeners.forEach(fn => {
+      try { fn(payload); } catch { /* Isolate sync status subscriber errors. */ }
+    });
+    return payload;
+  }
+
+  function subscribeSyncStatus(listener) {
+    if (typeof listener !== "function") return () => {};
+    syncStatusListeners.add(listener);
+    return () => syncStatusListeners.delete(listener);
+  }
 
   function bindAdapterSubscription() {
     if (typeof unsubscribeAdapter === "function") {
@@ -298,15 +338,81 @@ const DataStore = (() => {
     return Boolean(adapter.save(normalized));
   }
 
+  async function commitOrderAsync(orderDraft) {
+    const rawTable = String(orderDraft?.table || "01").trim();
+    const table = /^\d{1,2}$/.test(rawTable) ? rawTable.padStart(2, "0") : rawTable;
+    const items = Array.isArray(orderDraft?.items) ? structuredClone(orderDraft.items) : [];
+    const createdAt = Number(orderDraft?.createdAt) || Date.now();
+    if (!items.length) {
+      return { ok: false, order: null, synced: false, queued: false, error: "Order has no items" };
+    }
+
+    if (adapter && typeof adapter.createOrder === "function") {
+      try {
+        const result = await adapter.createOrder({
+          ...orderDraft,
+          table,
+          items,
+          createdAt
+        });
+        if (result && result.ok && result.order) {
+          cachedState = validateAndMigrateState(adapter.load());
+          isLoaded = true;
+          syncCustomerTableContext(cachedState);
+          return {
+            ok: true,
+            order: result.order,
+            synced: Boolean(result.synced),
+            queued: Boolean(result.queued),
+            error: result.error ? String(result.error) : ""
+          };
+        }
+        return {
+          ok: false,
+          order: result?.order || null,
+          synced: false,
+          queued: Boolean(result?.queued),
+          error: result?.error ? String(result.error) : "Failed to create order"
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          order: null,
+          synced: false,
+          queued: false,
+          error: err?.message ? String(err.message) : String(err)
+        };
+      }
+    }
+
+    const state = read();
+    const id = state.nextId++;
+    const order = {
+      id,
+      table,
+      status: "new",
+      items,
+      createdAt
+    };
+    state.orders.push(order);
+    save(state);
+    return { ok: true, order, synced: false, queued: false };
+  }
+
   function useAdapter(customAdapter) {
     if (!customAdapter || typeof customAdapter.load !== "function" || typeof customAdapter.save !== "function") {
       throw new Error("DataStore adapter must implement load() and save().");
     }
+    const prevAdapter = adapter;
     adapter = customAdapter;
     isLoaded = false;
     cachedState = null;
     bindAdapterSubscription();
+    if (prevAdapter && prevAdapter !== customAdapter && typeof prevAdapter.destroy === "function") {
+      try { prevAdapter.destroy(); } catch { /* Ignore previous adapter teardown errors. */ }
+    }
     const state = reload();
+    notifySyncStatus(getSyncStatus());
     if (typeof render === "function") render();
     return state;
   }
@@ -322,9 +428,13 @@ const DataStore = (() => {
     read,
     reload,
     save,
+    commitOrderAsync,
     useAdapter,
     getAdapter: () => adapter,
-    subscribe
+    subscribe,
+    getSyncStatus,
+    subscribeSyncStatus,
+    notifySyncStatus
   };
 })();
 
@@ -347,7 +457,17 @@ let storageAvailable = saveState(readState());
 function getStorageUsageInfo() {
   let usedBytes = 0;
   try {
-    const keys = [stateKey, sheetsQueueKey, cloudinaryConfigKey, sheetsConfigKey, staffPinHashKey, voiceConfigKey];
+    const keys = [
+      stateKey,
+      sheetsQueueKey,
+      cloudinaryConfigKey,
+      sheetsConfigKey,
+      staffPinHashKey,
+      voiceConfigKey,
+      backendConfigKey,
+      backendWriteQueueKey,
+      backendCacheKey
+    ];
     for (const key of keys) {
       const val = localStorage.getItem(key);
       if (val) usedBytes += new TextEncoder().encode(val).length;
@@ -442,6 +562,21 @@ function collectAllSettings(state = readState(), { includeSecrets = false, inclu
     autoSync: sheetsRaw?.autoSync !== false,
     secretToken: includeSecrets ? String(sheetsRaw?.secretToken || "").trim() : ""
   };
+  const backendRaw = typeof readBackendConfig === "function"
+    ? readBackendConfig()
+    : {
+        ...BACKEND_DEFAULTS,
+        ...(siteCfg.backend && typeof siteCfg.backend === "object" && !Array.isArray(siteCfg.backend) ? siteCfg.backend : {})
+      };
+  const backendProviderRaw = String(backendRaw?.provider || "local").trim().toLowerCase();
+  const backend = {
+    provider: ["local", "supabase", "rest"].includes(backendProviderRaw) ? backendProviderRaw : "local",
+    supabaseUrl: String(backendRaw?.supabaseUrl || "").trim(),
+    supabaseAnonKey: String(backendRaw?.supabaseAnonKey || "").trim(),
+    storeId: String(backendRaw?.storeId || "default").trim() || "default",
+    restBaseUrl: String(backendRaw?.restBaseUrl || "").trim(),
+    restPollMs: Math.max(1000, Math.min(60000, Math.floor(Number(backendRaw?.restPollMs) || BACKEND_DEFAULTS.restPollMs)))
+  };
   const voiceRaw = typeof readVoiceConfig === "function" ? readVoiceConfig() : {};
   const voice = voiceRaw && typeof voiceRaw === "object" && !Array.isArray(voiceRaw) ? { ...voiceRaw } : {};
   if (!includeSecrets) {
@@ -462,6 +597,7 @@ function collectAllSettings(state = readState(), { includeSecrets = false, inclu
       signedEndpoint: cloudCfg.signedEndpoint
     },
     sheets,
+    backend,
     voice,
     menu
   };
@@ -536,6 +672,16 @@ function applyImportedSettings(rawConfig, state = readState(), { preserveExistin
     }
   }
 
+  if (src.backend && typeof src.backend === "object" && !Array.isArray(src.backend)) {
+    if (typeof saveBackendConfig === "function") {
+      const currentBackend = typeof readBackendConfig === "function"
+        ? readBackendConfig()
+        : { ...BACKEND_DEFAULTS };
+      saveBackendConfig({ ...currentBackend, ...src.backend });
+      appliedKeys.push("backend");
+    }
+  }
+
   if (src.voice && typeof src.voice === "object" && !Array.isArray(src.voice)) {
     if (typeof saveVoiceConfig === "function") {
       const currentVoice = typeof readVoiceConfig === "function" ? readVoiceConfig() : {};
@@ -574,7 +720,7 @@ function parseAndApplySettingsJson(rawText, state = readState()) {
 }
 
 function resetLocalSettingOverrides(state = readState()) {
-  const keys = [staffPinHashKey, cloudinaryConfigKey, sheetsConfigKey, voiceConfigKey];
+  const keys = [staffPinHashKey, cloudinaryConfigKey, sheetsConfigKey, voiceConfigKey, backendConfigKey];
   for (const key of keys) {
     try { localStorage.removeItem(key); } catch { /* Ignore storage errors. */ }
   }

@@ -20,15 +20,17 @@
 | `js/app/05-helpers.js` | `escapeHtml()`, `roundMoney()`, `sha256HexSync()` / `hashPin()`, ตัวจัดรูปแบบวันที่และคำนวณยอด |
 | `js/app/06-images.js` | ย่อรูปฝั่งเบราว์เซอร์และอัปโหลดผ่าน Cloudinary Unsigned Preset หรือ Signed Upload API |
 | `js/app/07-sheets-sync.js` | ระบบซิงก์บิลขึ้น Google Sheets Webhook พร้อม Offline Retry Queue |
+| `js/app/07d-backend-adapter.js` | ระบบเชื่อมต่อฐานข้อมูลคลาวด์ (**Supabase Realtime** + **Generic REST API**) พร้อม Row-level Diff และ Offline Write Queue |
 | `js/app/07b-voice-announcer.js` | ระบบเสียงประกาศออเดอร์หน้าเคาน์เตอร์ (เสียงเบราว์เซอร์, Local Neural TTS และ Gemini TTS พร้อมสลับสำรองอัตโนมัติ) |
 | `js/app/07c-ux-interactions.js` | การโต้ตอบ UX เสริม (ปัดรายการ Swipe, กดค้างยืนยัน Hold-to-Confirm, ดึงเพื่อรีเฟรช และมาตรวัดความปลอดภัย PIN) |
 | `js/app/08-components-toast.js` | คอมโพเนนต์กลาง, แบดจ์สถานะซิงก์/เสียง และ Toast/Undo |
 | `js/app/09-staff-views.js` | หน้าล็อกรหัส PIN พนักงาน, เคาน์เตอร์, รายละเอียดโต๊ะ, สั่งอาหารพนักงาน, จัดการเมนู และประวัติการขายพร้อม Pagination |
 | `js/app/10-customer-views.js` | หน้าสั่งอาหารฝั่งลูกค้า |
-| `js/app/11-modals.js` | หน้าต่างป๊อปอัปทั้งหมด รวมถึงหน้า **ตั้งค่าระบบ (6 หมวด)** และตัวเลือก `hasSize`/`hasNoodle` รายเมนู |
+| `js/app/11-modals.js` | หน้าต่างป๊อปอัปทั้งหมด รวมถึงหน้า **ตั้งค่าระบบ (7 หมวด)** และตัวเลือก `hasSize`/`hasNoodle` รายเมนู |
 | `js/app/12-actions.js` | Action Handlers แยกตามหมวดงานพร้อมด่านตรวจสิทธิ์เมื่อหน้าจอล็อกอยู่ |
 | `js/app/13-bootstrap.js` | `render()` หลัก, จัดการฟอร์ม/คีย์บอร์ด และการซิงก์ข้ามแท็บ/ออนไลน์ |
 | `docs/google-apps-script.gs` | โค้ด Google Apps Script พร้อมนำไป Deploy เป็น Web App รับข้อมูลเข้า Google Sheets |
+| `docs/supabase-schema.sql` | สคริปต์ SQL สร้างตาราง (`pos_settings`, `pos_menu_items`, `pos_orders`), RLS, RPC `create_customer_order` และเปิด Realtime |
 | `tools/voice-server.py` | เซิร์ฟเวอร์ Local Neural TTS (`edge-tts`) สำหรับรันบนเครื่องเคาน์เตอร์ (`127.0.0.1:5050`) |
 | `tools/start-voice-server.bat` | สคริปต์เปิดใช้งานเซิร์ฟเวอร์เสียง Neural บน Windows แบบคลิกเดียว |
 | `food.jpg` | ภาพอาหารตัวอย่างแบบสไปรต์ |
@@ -75,30 +77,15 @@
 
 ---
 
-## การขยายระบบเชื่อมต่อ Supabase / REST API ในอนาคต (`DataStore.useAdapter`)
+## การเชื่อมต่อฐานข้อมูลคลาวด์ Supabase / REST API (`DataStore.useAdapter`)
 
-ทุกหน้าจออ่าน/เขียนข้อมูลผ่าน `DataStore` (`readState()` / `saveState()`) จึงสามารถเสียบ Adapter ภายนอกได้โดยไม่ต้องแก้ไขโค้ด UI:
+ระบบรองรับการซิงก์ออเดอร์ข้ามอุปกรณ์แบบเรียลไทม์ (ลูกค้าสแกน QR สั่งอาหารจากมือถือ → เด้งขึ้นหน้าเคาน์เตอร์พร้อมเสียงประกาศทันที) ผ่าน **Supabase (PostgreSQL + Realtime + RLS)** และ **Generic REST API** โดยยังคงทำงานแบบ Offline-First (ค่าเริ่มต้นเป็น `provider: "local"`):
 
-```js
-// ตัวอย่างการต่อ Supabase / Backend Adapter (วางในไฟล์เสริมแล้วโหลดหลัง 13-bootstrap.js)
-DataStore.useAdapter({
-  name: "supabase",
-  load() {
-    // คืนค่า state จากแคช/เซิร์ฟเวอร์ (ผ่าน validateAndMigrateState อัตโนมัติ)
-    return cachedRemoteState;
-  },
-  save(nextState) {
-    // ส่งอัปเดตไปยัง Supabase / REST API
-    syncRemoteAsync(nextState);
-    return true;
-  },
-  subscribe(onExternalUpdate) {
-    // ผูก Supabase Realtime channel แล้วเรียก onExternalUpdate() เมื่อมีออเดอร์ใหม่จากมือถือลูกค้า
-    const channel = supabase
-      .channel("pos-state")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => onExternalUpdate())
-      .subscribe();
-    return () => supabase.removeChannel(channel);
-  }
-});
-```
+### ตั้งค่า Supabase ใน 5 ขั้นตอน
+1. **สร้างโปรเจกต์ Supabase:** เข้า [supabase.com](https://supabase.com) → **New Project** (แนะนำ Region `ap-southeast-1` Singapore)
+2. **สร้างตาราง, RLS และ Realtime:** เปิด **SQL Editor → New query** แล้วคัดลอกสคริปต์จาก `docs/supabase-schema.sql` (หรือกดคัดลอกจาก **ตั้งค่าระบบ → คลาวด์ → คัดลอก SQL Schema**) แล้วกด **Run**
+3. **สร้างบัญชีพนักงานเคาน์เตอร์:** ไปที่ **Authentication → Users → Add user** สร้างอีเมล/รหัสผ่านของร้าน (ติ๊ก **Auto Confirm User** และปิด Public Sign-up) เพื่อให้เครื่องเคาน์เตอร์มีสิทธิ์ `authenticated` ตาม RLS
+4. **คัดลอก Project URL และ Anon Key:** ไปที่ **Project Settings → API** คัดลอกเฉพาะ **Project URL** และ **anon / publishable key** *(ห้ามนำ `service_role` key มาใช้ฝั่งหน้าเว็บเด็ดขาด)*
+5. **เชื่อมต่อและส่งเมนูขึ้นคลาวด์:** เปิดหน้าเคาน์เตอร์ → **ตั้งค่าระบบ → คลาวด์** เลือก **Supabase Cloud + Realtime** กรอก URL/Key, ล็อกอินบัญชีพนักงาน, กด **ทดสอบเชื่อมต่อ** และ **ส่งข้อมูลขึ้นคลาวด์** จากนั้นดาวน์โหลด `site-config.js` (ตั้ง `productionMode: true`) ก่อน Deploy ขึ้น GitHub Pages
+
+สำหรับเซิร์ฟเวอร์ **Custom REST API** สามารถเลือกโหมด **Custom REST API** ในแท็บ **คลาวด์** และระบุ Base URL (รองรับ `GET /state`, `POST /orders`, `PATCH/DELETE /orders/:id`, `PUT /menu`, `PUT /settings`) ได้ทันทีเช่นกัน

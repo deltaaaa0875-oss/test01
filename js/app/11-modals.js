@@ -325,7 +325,7 @@ function myOrders(state) {
 }
 
 function systemSettingsModal(state, tab = ui.settingsTab) {
-  const validTabs = ["general", "security", "voice", "sheets", "upload", "data"];
+  const validTabs = ["general", "security", "voice", "sheets", "cloud", "upload", "data"];
   const activeTab = validTabs.includes(tab) ? tab : "general";
   ui.settingsTab = activeTab;
 
@@ -334,6 +334,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     ["security", t("settingsTabSecurity")],
     ["voice", t("settingsTabVoice")],
     ["sheets", t("settingsTabSheets")],
+    ["cloud", t("settingsTabCloud")],
     ["upload", t("settingsTabUpload")],
     ["data", t("settingsTabData")]
   ];
@@ -576,6 +577,129 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
           <small>${t("sheetsScriptDesc")}</small>
         </div>
         <button type="button" class="button secondary" data-action="copy-apps-script">${icon("copy")} ${t("sheetsCopyScriptBtn")}</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="button secondary" data-action="close">${t("close")}</button>
+        <button type="submit" class="button primary">${icon("check")} ${t("saveSettingsBtn")}</button>
+      </div>
+    </form>`;
+  } else if (activeTab === "cloud") {
+    const cfg = typeof readBackendConfig === "function"
+      ? readBackendConfig()
+      : { provider: "local", supabaseUrl: "", supabaseAnonKey: "", storeId: "default", restBaseUrl: "", restPollMs: 5000 };
+    const syncStatus = typeof DataStore?.getSyncStatus === "function"
+      ? DataStore.getSyncStatus()
+      : { provider: cfg.provider || "local", state: "local", pendingCount: 0, lastSyncedAt: null, lastError: "", authEmail: "" };
+    const pendingCount = Number(syncStatus.pendingCount) || 0;
+    const authEmail = String(syncStatus.authEmail || "").trim();
+    const isIdleRemote = cfg.provider !== "local" && syncStatus.state === "idle";
+    const stateLabelKey = {
+      realtime: "backendSyncRealtime",
+      polling: "backendSyncPolling",
+      syncing: "backendSyncSyncing",
+      connecting: "backendSyncConnecting",
+      offline: "backendSyncOffline",
+      error: "backendSyncError"
+    }[syncStatus.state] || (isIdleRemote ? (cfg.provider === "rest" ? "backendSyncPolling" : "backendSyncRealtime") : "backendStatusLocal");
+    const statusToneClass = syncStatus.state === "realtime" || syncStatus.state === "polling" || isIdleRemote
+      ? "is-ok"
+      : syncStatus.state === "error"
+        ? "is-error"
+        : syncStatus.state === "offline" || syncStatus.state === "syncing" || syncStatus.state === "connecting"
+          ? "is-warn"
+          : "";
+    const statusDetailText = pendingCount > 0
+      ? t("cloudQueuePendingDesc", { count: pendingCount })
+      : syncStatus.lastSyncedAt
+        ? t("cloudLastSyncedDesc", { dt: dateTime(syncStatus.lastSyncedAt) })
+        : cfg.provider === "local"
+          ? t("cloudLocalModeDesc")
+          : t("cloudReadyIdleDesc");
+    pane = `<form id="settings-cloud-form" class="form settings-pane">
+      <p class="settings-lead">${t("cloudSettingsDesc")}</p>
+      <div class="settings-status-card backend-status-card">
+        <div>
+          <div class="backend-status-head">
+            <strong>${t("cloudStatusTitle")}</strong>
+            <span id="backend-status-badge" class="backend-state-badge ${statusToneClass}">${t(stateLabelKey)}</span>
+          </div>
+          <small id="backend-status-text">${statusDetailText}</small>
+          ${syncStatus.lastError ? `<small class="status-err-text">${escapeHtml(syncStatus.lastError)}</small>` : ""}
+        </div>
+        ${pendingCount > 0 ? `<div class="settings-btn-row">
+          <button type="button" class="button secondary" data-action="flush-backend-queue">${icon("sync")} ${t("cloudFlushQueueBtn", { count: pendingCount })}</button>
+        </div>` : ""}
+      </div>
+      <label class="field">${t("cloudProviderLabel")}
+        <select id="backend-provider-select" name="provider">
+          <option value="local" ${cfg.provider === "local" ? "selected" : ""}>${t("cloudProviderLocal")}</option>
+          <option value="supabase" ${cfg.provider === "supabase" ? "selected" : ""}>${t("cloudProviderSupabase")}</option>
+          <option value="rest" ${cfg.provider === "rest" ? "selected" : ""}>${t("cloudProviderRest")}</option>
+        </select>
+      </label>
+      <div id="backend-supabase-panel" class="cloud-provider-panel"${cfg.provider === "supabase" ? "" : " hidden"}>
+        <label class="field">${t("cloudSupabaseUrlLabel")}
+          <input type="url" id="backend-supabase-url" name="supabaseUrl" value="${escapeHtml(cfg.supabaseUrl || "")}" placeholder="https://xxxxxxxxxxxx.supabase.co" autocomplete="off">
+        </label>
+        <label class="field">${t("cloudSupabaseAnonLabel")}
+          <input type="text" id="backend-supabase-key" name="supabaseAnonKey" value="${escapeHtml(cfg.supabaseAnonKey || "")}" placeholder="eyJhbGciOi... / sb_publishable_..." autocomplete="off">
+          <small class="field-help">${t("cloudSupabaseAnonHelp")}</small>
+        </label>
+        <label class="field">${t("cloudStoreIdLabel")}
+          <input type="text" id="backend-store-id" name="storeId" maxlength="64" value="${escapeHtml(cfg.storeId || "default")}" placeholder="default">
+          <small class="field-help">${t("cloudStoreIdHelp")}</small>
+        </label>
+        <div class="backend-auth-box">
+          <div class="backend-auth-head">
+            <strong>${t("cloudAuthTitle")}</strong>
+            <small>${t("cloudAuthDesc")}</small>
+          </div>
+          ${authEmail ? `<div class="backend-auth-signed">
+            <span class="backend-auth-user">${icon("check")}<span>${t("cloudAuthSignedInAs")} <strong>${escapeHtml(authEmail)}</strong></span></span>
+            <button type="button" class="button secondary" data-action="backend-sign-out">${icon("lock")} ${t("cloudSignOutBtn")}</button>
+          </div>` : `<div class="form-grid">
+            <label class="field">${t("cloudAuthEmailLabel")}
+              <input type="email" id="backend-auth-email" autocomplete="username" placeholder="counter@yourshop.local">
+            </label>
+            <label class="field">${t("cloudAuthPasswordLabel")}
+              <input type="password" id="backend-auth-password" autocomplete="current-password" placeholder="••••••••">
+            </label>
+          </div>
+          <div class="settings-btn-row">
+            <button type="button" class="button secondary" data-action="backend-sign-in">${icon("lock")} ${t("cloudSignInBtn")}</button>
+          </div>`}
+        </div>
+      </div>
+      <div id="backend-rest-panel" class="cloud-provider-panel"${cfg.provider === "rest" ? "" : " hidden"}>
+        <label class="field">${t("cloudRestUrlLabel")}
+          <input type="url" id="backend-rest-url" name="restBaseUrl" value="${escapeHtml(cfg.restBaseUrl || "")}" placeholder="https://api.example.com/pos" autocomplete="off">
+          <small class="field-help">${t("cloudRestUrlHelp")}</small>
+        </label>
+        <label class="field">${t("cloudRestPollLabel")}
+          <input type="number" id="backend-rest-poll" name="restPollMs" min="2000" max="60000" step="500" value="${Number(cfg.restPollMs) || 5000}">
+          <small class="field-help">${t("cloudRestPollHelp")}</small>
+        </label>
+      </div>
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("cloudTestTitle")}</strong>
+          <small>${t("cloudTestDesc")}</small>
+        </div>
+        <button type="button" class="button secondary" data-action="test-backend">${icon("sync")} ${t("cloudTestBtn")}</button>
+      </div>
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("cloudSchemaTitle")}</strong>
+          <small>${t("cloudSchemaDesc")}</small>
+        </div>
+        <button type="button" class="button secondary" data-action="copy-supabase-sql">${icon("copy")} ${t("cloudCopySchemaBtn")}</button>
+      </div>
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("cloudSeedTitle")}</strong>
+          <small>${t("cloudSeedDesc", { count: state.menu.length })}</small>
+        </div>
+        <button type="button" class="button secondary" data-action="seed-backend">${icon("upload")} ${t("cloudSeedBtn")}</button>
       </div>
       <div class="modal-actions">
         <button type="button" class="button secondary" data-action="close">${t("close")}</button>

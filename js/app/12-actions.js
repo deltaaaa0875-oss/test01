@@ -187,6 +187,28 @@ function handleUndoAction(state) {
   app.querySelector(`[data-action="advance"][data-value="${id}"]`)?.focus({ preventScroll: true });
 }
 
+function readLiveCloudFormConfig(form) {
+  const saved = typeof readBackendConfig === "function"
+    ? readBackendConfig()
+    : { provider: "local", supabaseUrl: "", supabaseAnonKey: "", storeId: "default", restBaseUrl: "", restPollMs: 5000 };
+  if (!form) return saved;
+  const fd = new FormData(form);
+  const rawProvider = String(fd.get("provider") || saved.provider || "local").trim();
+  const provider = ["local", "supabase", "rest"].includes(rawProvider) ? rawProvider : "local";
+  const rawPoll = Number(fd.get("restPollMs"));
+  const restPollMs = Number.isFinite(rawPoll)
+    ? Math.min(60000, Math.max(2000, Math.round(rawPoll)))
+    : (Number(saved.restPollMs) || 5000);
+  return {
+    provider,
+    supabaseUrl: String(fd.get("supabaseUrl") ?? saved.supabaseUrl ?? "").trim(),
+    supabaseAnonKey: String(fd.get("supabaseAnonKey") ?? saved.supabaseAnonKey ?? "").trim(),
+    storeId: String(fd.get("storeId") ?? saved.storeId ?? "default").trim() || "default",
+    restBaseUrl: String(fd.get("restBaseUrl") ?? saved.restBaseUrl ?? "").trim(),
+    restPollMs
+  };
+}
+
 // --- Declarative action registry: [data-action] -> handler(ctx) ---
 
 const actionHandlers = {
@@ -548,7 +570,8 @@ const actionHandlers = {
       if (body) body.scrollTop = scrollTop;
     }
   },
-  "staff-submit-order": ({ state }) => {
+  "staff-submit-order": async ({ state, button }) => {
+    if (ui.orderSubmitting) return;
     const chosen = getStaffCart(state);
     if (chosen.length !== ui.staffCart.length) {
       ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
@@ -561,20 +584,58 @@ const actionHandlers = {
       return;
     }
     if (!chosen.length) return;
+    const targetTable = ui.staffOrderTable;
     const items = buildOrderItems(chosen);
-    const id = state.nextId++;
-    const newOrder = { id, table: ui.staffOrderTable, status: "new", items, createdAt: Date.now() };
-    state.orders.push(newOrder);
-    ui.staffCart = [];
-    persistStaffCart();
-    if (dialog.open) dialog.close();
-    ui.selected = ui.staffOrderTable;
-    ui.viewingTable = ui.staffOrderTable;
-    ui.page = "counter";
-    saveAndRender(state, t("toastStaffOrderSent", { no: orderNo(id), table: ui.staffOrderTable }));
-    syncKnownOrderIds(state);
-    announceOrderIfEnabled(newOrder, "staff");
-    window.scrollTo(0, 0);
+    const createdAt = Date.now();
+    const origHtml = button ? button.innerHTML : "";
+    ui.orderSubmitting = true;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.classList.add("is-loading");
+      button.innerHTML = `<span class="ux-spinner" aria-hidden="true"></span><span>${escapeHtml(t("submittingOrderBtn"))}</span>`;
+    }
+    try {
+      const result = typeof DataStore?.commitOrderAsync === "function"
+        ? await DataStore.commitOrderAsync({ table: targetTable, items, createdAt })
+        : (() => {
+            const id = state.nextId++;
+            const order = { id, table: targetTable, status: "new", items, createdAt };
+            state.orders.push(order);
+            saveState(state);
+            return { ok: true, order, synced: false, queued: false };
+          })();
+      if (!result?.ok || !result.order) {
+        throw new Error(result?.error || t("toastOrderSubmitFailGeneric"));
+      }
+      const createdOrder = result.order;
+      ui.staffCart = [];
+      persistStaffCart();
+      if (dialog.open) dialog.close();
+      ui.selected = targetTable;
+      ui.viewingTable = targetTable;
+      ui.page = "counter";
+      const latestState = readState();
+      syncKnownOrderIds(latestState);
+      render();
+      showToast(
+        result.queued
+          ? t("toastStaffOrderQueued", { no: orderNo(createdOrder.id), table: targetTable })
+          : t("toastStaffOrderSent", { no: orderNo(createdOrder.id), table: targetTable })
+      );
+      announceOrderIfEnabled(createdOrder, "staff");
+      window.scrollTo(0, 0);
+    } catch (err) {
+      showToast(t("toastOrderSubmitFail", { error: err?.message || t("toastOrderSubmitFailGeneric") }));
+    } finally {
+      ui.orderSubmitting = false;
+      if (button && button.isConnected !== false) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.classList.remove("is-loading");
+        button.innerHTML = origHtml;
+      }
+    }
   },
 
   // === Customer Ordering & Item Draft Modal ===
@@ -709,7 +770,8 @@ const actionHandlers = {
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ block: "start" });
   },
-  "submit-order": ({ state }) => {
+  "submit-order": async ({ state, button }) => {
+    if (ui.orderSubmitting) return;
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
       ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
@@ -727,15 +789,47 @@ const actionHandlers = {
     }
 
     const items = buildOrderItems(chosen);
-    const id = state.nextId++;
     const createdAt = Date.now();
-    const orderAmount = total(items);
-    state.orders.push({ id, table: customerTable, status: "new", items, createdAt });
-    ui.cart = [];
-    persistCart();
-    dialog.close();
-    saveAndRender(state);
-    orderConfirmation(id, orderAmount, createdAt);
+    const origHtml = button ? button.innerHTML : "";
+    ui.orderSubmitting = true;
+    if (button) {
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.classList.add("is-loading");
+      button.innerHTML = `<span class="ux-spinner" aria-hidden="true"></span><span>${escapeHtml(t("submittingOrderBtn"))}</span>`;
+    }
+    try {
+      const result = typeof DataStore?.commitOrderAsync === "function"
+        ? await DataStore.commitOrderAsync({ table: customerTable, items, createdAt })
+        : (() => {
+            const id = state.nextId++;
+            const order = { id, table: customerTable, status: "new", items, createdAt };
+            state.orders.push(order);
+            saveState(state);
+            return { ok: true, order, synced: false, queued: false };
+          })();
+      if (!result?.ok || !result.order) {
+        throw new Error(result?.error || t("toastOrderSubmitFailGeneric"));
+      }
+      const createdOrder = result.order;
+      const finalAmount = total(createdOrder.items || items);
+      ui.cart = [];
+      persistCart();
+      if (dialog.open) dialog.close();
+      render();
+      orderConfirmation(createdOrder.id, finalAmount, createdOrder.createdAt || createdAt);
+      if (result.queued) showToast(t("toastOrderQueuedOffline"));
+    } catch (err) {
+      showToast(t("toastOrderSubmitFail", { error: err?.message || t("toastOrderSubmitFailGeneric") }));
+    } finally {
+      ui.orderSubmitting = false;
+      if (button && button.isConnected !== false) {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.classList.remove("is-loading");
+        button.innerHTML = origHtml;
+      }
+    }
   },
 
   // === Staff PIN Gate ===
@@ -925,6 +1019,203 @@ const actionHandlers = {
       document.querySelector("#copy-script")?.select?.();
     }
   },
+  "test-backend": async ({ button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof testBackendConnection !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const form = dialog.querySelector("#settings-cloud-form");
+    const cfg = readLiveCloudFormConfig(form);
+    const run = async () => {
+      const statusEl = dialog.querySelector("#backend-status-text");
+      if (statusEl) statusEl.textContent = t("cloudTestingStatus");
+      try {
+        const res = await testBackendConnection(cfg);
+        if (res && res.ok === false) {
+          throw new Error(res.error || res.message || t("cloudErrFailed"));
+        }
+        const providerLabel = res?.provider || cfg.provider;
+        if (statusEl) statusEl.textContent = t("toastCloudTestOk", { provider: providerLabel });
+        showToast(t("toastCloudTestOk", { provider: providerLabel }));
+      } catch (err) {
+        const msg = err?.message || t("cloudErrFailed");
+        if (statusEl) statusEl.textContent = msg;
+        showToast(t("toastCloudTestFail", { error: msg }));
+        throw err;
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "copy-supabase-sql": async ({ button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof getSupabaseSchemaSql !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const sql = await getSupabaseSchemaSql();
+    try {
+      await navigator.clipboard.writeText(sql);
+      if (typeof flashCopySuccess === "function" && button) flashCopySuccess(button);
+      showToast(t("toastCloudSchemaCopied"));
+    } catch {
+      modal(
+        t("cloudSchemaTitle"),
+        `<label class="field">${t("cloudSchemaDesc")}<textarea readonly rows="12" id="copy-supabase-sql-text">${escapeHtml(sql)}</textarea></label>`,
+        false
+      );
+      document.querySelector("#copy-supabase-sql-text")?.select?.();
+    }
+  },
+  "seed-backend": async ({ state, button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof pushInitialSeedToBackend !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const form = dialog.querySelector("#settings-cloud-form");
+    const cfg = readLiveCloudFormConfig(form);
+    const run = async () => {
+      try {
+        const res = await pushInitialSeedToBackend(readState(), cfg);
+        if (res && res.ok === false) {
+          throw new Error(res.error || res.message || t("cloudErrFailed"));
+        }
+        const count = Number(res?.menuCount ?? res?.count ?? state.menu.length);
+        showToast(t("toastCloudSeedOk", { count }));
+        if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+        if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
+          systemSettingsModal(readState(), "cloud");
+        }
+      } catch (err) {
+        showToast(t("toastCloudSeedFail", { error: err?.message || t("cloudErrFailed") }));
+        throw err;
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "flush-backend-queue": async ({ button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof flushBackendWriteQueue !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const run = async () => {
+      try {
+        const res = await flushBackendWriteQueue({ silent: false });
+        if (res && res.ok === false && res.error) {
+          throw new Error(res.error);
+        }
+        const count = Number(res?.flushed ?? res?.synced ?? 0);
+        showToast(t("toastCloudQueueFlushed", { count }));
+        if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+      } catch (err) {
+        showToast(t("toastCloudTestFail", { error: err?.message || t("cloudErrFailed") }));
+        throw err;
+      } finally {
+        if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
+          systemSettingsModal(readState(), "cloud");
+        }
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "backend-sign-in": async ({ button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof signInStaffBackend !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const form = dialog.querySelector("#settings-cloud-form");
+    const emailInput = dialog.querySelector("#backend-auth-email");
+    const passInput = dialog.querySelector("#backend-auth-password");
+    const email = String(emailInput?.value || "").trim();
+    const password = String(passInput?.value || "");
+    if (!email || !password) {
+      showToast(t("toastCloudAuthMissing"));
+      (!email ? emailInput : passInput)?.focus?.();
+      return;
+    }
+    const cfg = readLiveCloudFormConfig(form);
+    if (cfg.provider === "supabase" && cfg.supabaseUrl && cfg.supabaseAnonKey && typeof saveBackendConfig === "function") {
+      saveBackendConfig(cfg);
+      if (typeof initConfiguredBackendAdapter === "function") {
+        await Promise.resolve(initConfiguredBackendAdapter());
+      }
+    }
+    const run = async () => {
+      try {
+        const res = await signInStaffBackend(email, password);
+        if (res && res.ok === false) {
+          throw new Error(res.error || res.message || t("cloudErrAuthFailed"));
+        }
+        if (passInput) passInput.value = "";
+        showToast(t("toastCloudSignInOk", { email: res?.email || email }));
+        if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+        if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
+          systemSettingsModal(readState(), "cloud");
+        }
+      } catch (err) {
+        showToast(t("toastCloudSignInFail", { error: err?.message || t("cloudErrAuthFailed") }));
+        throw err;
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
+  "backend-sign-out": async ({ button }) => {
+    if (!isStaffUnlocked()) return;
+    if (typeof signOutStaffBackend !== "function") {
+      showToast(t("toastBackendUnavailable"));
+      return;
+    }
+    const run = async () => {
+      try {
+        const res = await signOutStaffBackend();
+        if (res && res.ok === false) {
+          throw new Error(res.error || res.message || t("cloudErrFailed"));
+        }
+        showToast(t("toastCloudSignOutOk"));
+        if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+        if (dialog.open && dialog.querySelector("#settings-cloud-form")) {
+          systemSettingsModal(readState(), "cloud");
+        }
+      } catch (err) {
+        showToast(t("toastCloudTestFail", { error: err?.message || t("cloudErrFailed") }));
+        throw err;
+      }
+    };
+    try {
+      if (typeof withButtonLoading === "function" && button) {
+        await withButtonLoading(button, run);
+      } else {
+        await run();
+      }
+    } catch { /* Error already surfaced via toast. */ }
+  },
   "export-site-config": ({ state }) => {
     const includeMenuEl = dialog.querySelector("#site-config-include-menu");
     const includeSecretsEl = dialog.querySelector("#site-config-include-secrets");
@@ -976,6 +1267,8 @@ const actionHandlers = {
     render();
     if (typeof refreshVoiceIndicators === "function") refreshVoiceIndicators();
     if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+    if (typeof initConfiguredBackendAdapter === "function") initConfiguredBackendAdapter();
+    if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
     systemSettingsModal(nextState, "data");
     showToast(t("toastLocalSettingsReset"));
   },

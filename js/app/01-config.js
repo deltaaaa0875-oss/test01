@@ -8,6 +8,9 @@ const corruptBackupKey = "krua-na-soi-corrupt-backup";
 const cloudinaryConfigKey = "krua-na-soi-cloudinary";
 const sheetsConfigKey = "krua-na-soi-sheets-config";
 const sheetsQueueKey = "krua-na-soi-sheet-queue";
+const backendConfigKey = "krua-na-soi-backend-config";
+const backendWriteQueueKey = "krua-na-soi-backend-queue";
+const backendCacheKey = "krua-na-soi-backend-cache";
 const voiceConfigKey = "krua-na-soi-voice-config";
 const staffPinHashKey = "krua-na-soi-staff-pin-hash";
 const staffPinLockKey = "krua-na-soi-staff-pin-lock";
@@ -47,6 +50,15 @@ const CLOUDINARY_DEFAULTS = {
   signedEndpoint: ""
 };
 
+const BACKEND_DEFAULTS = {
+  provider: "local",
+  supabaseUrl: "",
+  supabaseAnonKey: "",
+  storeId: "default",
+  restBaseUrl: "",
+  restPollMs: 5000
+};
+
 function getSiteConfig() {
   return (typeof window !== "undefined" && window.POS_SITE_CONFIG && typeof window.POS_SITE_CONFIG === "object" && !Array.isArray(window.POS_SITE_CONFIG))
     ? window.POS_SITE_CONFIG
@@ -58,6 +70,13 @@ function hasConfiguredSiteConfig() {
   if (typeof cfg.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(cfg.staffPinHash.trim())) return true;
   if (cfg.cloudinary && typeof cfg.cloudinary === "object" && (String(cfg.cloudinary.cloudName || "").trim() || String(cfg.cloudinary.signedEndpoint || "").trim())) return true;
   if (cfg.sheets && typeof cfg.sheets === "object" && String(cfg.sheets.webAppUrl || "").trim()) return true;
+  if (cfg.backend && typeof cfg.backend === "object" && !Array.isArray(cfg.backend)) {
+    const provider = String(cfg.backend.provider || "local").trim().toLowerCase();
+    const url = provider === "supabase"
+      ? String(cfg.backend.supabaseUrl || "").trim()
+      : (provider === "rest" ? String(cfg.backend.restBaseUrl || "").trim() : "");
+    if (provider !== "local" && /^https?:\/\/\S+$/i.test(url)) return true;
+  }
   if (Array.isArray(cfg.menu) && cfg.menu.length > 0) return true;
   if (cfg.productionMode === true) return true;
   if (cfg.tableCount !== undefined && cfg.tableCount !== null && String(cfg.tableCount).trim() !== "") {
@@ -154,6 +173,7 @@ const icons = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   sync: '<path d="M21 12a9 9 0 0 0-15.36-6.36L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.36 6.36L21 16"/><path d="M16 16h5v5"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   archive: '<rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
   volume: '<path d="M11 5 6 9H2v6h4l5 4V5Zm4.54 3.46a5 5 0 0 1 0 7.08m2.83-9.91a9 9 0 0 1 0 12.74"/>',
   volumeOff: '<path d="M11 5 6 9H2v6h4l5 4V5Zm11 4-6 6m0-6 6 6"/>'

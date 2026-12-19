@@ -1047,9 +1047,11 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 @media (min-width: 701px) and (max-width: 1024px) {
   .top-actions { gap: 6px; }
   .top-actions .voice-pill,
-  .top-actions .sync-pill { padding: 4px 9px; gap: 0; }
+  .top-actions .sync-pill,
+  .top-actions .backend-pill { padding: 4px 9px; gap: 0; }
   .top-actions .voice-pill span,
   .top-actions .sync-pill span,
+  .top-actions .backend-pill span,
   .top-actions .top-qr span { display: none; }
   .top-actions .top-qr { padding: 9px 11px; gap: 0; min-width: 44px; }
 }
@@ -1097,6 +1099,8 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   .mobile-header-actions .voice-pill span { display: none; }
   .mobile-header-actions .sync-pill { min-height: 36px; padding: 3px 8px; gap: 0; font-size: .72rem; }
   .mobile-header-actions .sync-pill span { display: none; }
+  .mobile-header-actions .backend-pill { min-height: 36px; padding: 3px 8px; gap: 0; font-size: .72rem; }
+  .mobile-header-actions .backend-pill span { display: none; }
   .sidebar-body {
     position: fixed;
     bottom: 0;
@@ -1273,6 +1277,77 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .sync-pill.is-ok { background: #ecfdf3; border-color: #abefc6; color: #067647; }
 .sync-pill.is-pending { background: #fffbeb; border-color: #fde68a; color: #b45309; }
 .sync-pill.is-syncing { background: #eff8ff; border-color: #b2ddff; color: #175cd3; }
+
+.backend-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-subtle); color: var(--muted); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.backend-pill svg { width: 15px; height: 15px; flex: none; }
+.backend-pill.is-realtime { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.backend-pill.is-polling { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.backend-pill.is-syncing, .backend-pill.is-connecting { background: #eff8ff; border-color: #b2ddff; color: #175cd3; }
+.backend-pill.is-offline, .backend-pill.is-pending { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.backend-pill.is-error { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+.cloud-provider-panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.cloud-provider-panel[hidden] { display: none; }
+
+.backend-status-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.backend-state-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--muted);
+}
+.backend-state-badge.is-ok { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.backend-state-badge.is-warn { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+.backend-state-badge.is-error { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+.backend-auth-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.backend-auth-head strong { display: block; font-size: .875rem; }
+.backend-auth-head small { display: block; color: var(--muted); margin-top: 2px; }
+.backend-auth-signed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #abefc6;
+  background: #ecfdf3;
+  color: #067647;
+  font-size: .875rem;
+}
+.backend-auth-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  word-break: break-all;
+}
+.backend-auth-user svg { width: 15px; height: 15px; flex: none; }
 
 .settings-tabs { display: flex; gap: 4px; padding: 2px 0 0; margin: 0 0 2px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; }
 .settings-tabs::-webkit-scrollbar { display: none; }
