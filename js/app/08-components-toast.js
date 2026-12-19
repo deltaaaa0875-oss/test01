@@ -116,7 +116,16 @@ function syncToastPosition(state = readState()) {
   toast.classList.toggle("above-cart", hasCustomerBar || hasStaffMobileBar);
 }
 
-function dismissToast(clearText = false) {
+function commitPendingUndoSideEffect() {
+  const fn = ui.pendingUndo?.onCommit;
+  if (typeof fn === "function") {
+    ui.pendingUndo.onCommit = null;
+    try { fn(); } catch { /* Isolate side-effect errors. */ }
+  }
+}
+
+function dismissToast(clearText = false, { commitPending = true } = {}) {
+  if (commitPending) commitPendingUndoSideEffect();
   ui.pendingUndo = null;
   clearTimeout(ui.toastTimer);
   undoButton.hidden = dismissToastButton.hidden = true;
@@ -125,6 +134,7 @@ function dismissToast(clearText = false) {
 }
 
 function showToast(message, undo) {
+  commitPendingUndoSideEffect();
   ui.pendingUndo = undo;
   undoButton.hidden = !undo;
   dismissToastButton.hidden = !undo;

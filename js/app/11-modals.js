@@ -47,7 +47,7 @@ function payModal(state) {
   const orders = tableOrders(state, table);
   if (!orders.length || orders.some(order => order.status !== "served")) return;
 
-  const amount = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const amount = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
   const cashInfo = tPayMethod("cash");
   const qrInfo = tPayMethod("qr");
   const selectedInfo = tPayMethod(ui.selectedPayMethod);
@@ -205,7 +205,7 @@ function itemModal(state) {
   const showSize = supportsSize(item);
   const showNoodle = supportsNoodle(item);
   const unitPrice = lineUnitPrice(item, showSize ? draft.size : null);
-  const totalPrice = unitPrice * draft.qty;
+  const totalPrice = roundMoney(unitPrice * draft.qty);
 
   modal(escapeHtml(itemName(item)), `
     <div class="dialog-body item-modal-body">
@@ -303,7 +303,7 @@ function orderConfirmation(id, amount, createdAt) {
 
 function myOrders(state) {
   const orders = tableOrders(state, customerTable);
-  const grandTotal = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const grandTotal = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
 
   modal(
     t("myOrdersTitle", { table: customerTable }),
@@ -342,6 +342,12 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
   if (activeTab === "general") {
     const currentTables = state.settings?.tableCount ?? DEFAULT_TABLE_COUNT;
     pane = `<form id="settings-general-form" class="form settings-pane">
+      <div class="settings-inline-card">
+        <div>
+          <strong>${t("selectLanguage")}</strong>
+        </div>
+        ${langSwitcher("settings-lang")}
+      </div>
       <label class="field">${t("settingsTableCountLabel")}
         <input type="number" name="tableCount" min="${MIN_TABLE_COUNT}" max="${MAX_TABLE_COUNT}" step="1" required value="${currentTables}">
         <small class="field-help">${t("settingsTableCountHelp", { min: MIN_TABLE_COUNT, max: MAX_TABLE_COUNT })}</small>

@@ -345,6 +345,10 @@ async function handleImportJsonFile(fileInput) {
   try {
     const text = await file.text();
     const restored = parseAndValidateBackupJson(text);
+    const ids = getTableIds(restored);
+    if (!ids.includes(ui.selected)) ui.selected = ids[0];
+    if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+    if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
     saveAndRender(restored, t("toastImportedJson"));
     if (dialog.open) systemSettingsModal(restored, "data");
   } catch (err) {
@@ -391,6 +395,10 @@ function handleImageError(event) {
 
 function handleExternalStateSync(nextState) {
   const state = nextState || reloadStateFromStorage();
+  const ids = getTableIds(state);
+  if (!ids.includes(ui.selected)) ui.selected = ids[0];
+  if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
+  if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
   render();
   if (!dialog.open) return;
 
@@ -426,9 +434,15 @@ DataStore.subscribe(handleExternalStateSync);
 window.addEventListener("online", () => {
   if (!customerTable && !invalidTable) flushSheetQueue();
 });
+window.addEventListener("beforeunload", () => {
+  commitPendingUndoSideEffect();
+});
 
 syncDocumentLang();
 render();
+if (!customerTable && !invalidTable && !isStaffUnlocked() && ui.pinLockoutUntil > Date.now()) {
+  schedulePinLockoutTick();
+}
 if (!customerTable && !invalidTable && isStaffUnlocked()) {
   Promise.resolve().then(() => flushSheetQueue());
 }

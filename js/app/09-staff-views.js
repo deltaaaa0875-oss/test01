@@ -71,7 +71,15 @@ function staffLayout(content, state = readState()) {
 
   return `<div class="staff-layout">
     <aside class="sidebar">
-      <div class="brand">${renderLogo()}</div>
+      <div class="sidebar-top-row">
+        <div class="brand">${renderLogo()}</div>
+        <div class="mobile-header-actions">
+          ${renderSheetSyncBadge()}
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="qr" aria-label="${escapeHtml(t("orderQr"))}" title="${escapeHtml(t("orderQr"))}">${icon("qr")}</button>
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="open-settings" data-value="general" aria-label="${escapeHtml(t("settingsBtn"))}" title="${escapeHtml(t("settingsBtn"))}">${icon("settings")}</button>
+          <button type="button" class="icon-button mobile-hdr-btn" data-action="lock-staff" aria-label="${escapeHtml(t("lockPosAria"))}" title="${escapeHtml(t("lockPosAria"))}">${icon("lock")}</button>
+        </div>
+      </div>
       <div class="sidebar-body">
         <p class="nav-label">${t("storeManage")}</p>
         <nav aria-label="${t("storeManage")}">${nav}</nav>
@@ -106,9 +114,9 @@ function staffLayout(content, state = readState()) {
 // --- 9.2 Counter Overview & Table Detail ---
 
 function counterView(state) {
-  if (ui.viewingTable) return tableDetailView(state, ui.viewingTable);
-
   const ids = getTableIds(state);
+  if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+  if (ui.viewingTable) return tableDetailView(state, ui.viewingTable);
   const orders = active(state);
   const tables = ids.map(id => {
     const list = tableOrders(state, id);
@@ -179,7 +187,7 @@ function counterView(state) {
 function tableDetailView(state, tableId) {
   const orders = tableOrders(state, tableId);
   const status = tableStatus(orders);
-  const amount = orders.reduce((sum, order) => sum + total(order.items), 0);
+  const amount = roundMoney(orders.reduce((sum, order) => sum + total(order.items), 0));
   const totalDishes = orders.reduce((sum, order) => sum + activeItemCount(order.items), 0);
   const unserved = orders.filter(order => order.status !== "served").length;
 

@@ -50,6 +50,11 @@ const ITEMS_HEADERS = [
   "SyncKey"
 ];
 
+function safeCell(val) {
+  const str = String(val == null ? "" : val);
+  return /^[\s]*[=+\-@\t\r]/.test(str) ? "'" + str : str;
+}
+
 function jsonResponse(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -128,14 +133,14 @@ function doPost(e) {
 
       newOrderRows.push([
         syncedAtIso,
-        bill.dateTimeBkk || "",
-        bill.orderNo || "",
-        String(bill.table || ""),
-        bill.status || "",
-        bill.paymentMethod || "",
+        safeCell(bill.dateTimeBkk || ""),
+        safeCell(bill.orderNo || ""),
+        safeCell(String(bill.table || "")),
+        safeCell(bill.status || ""),
+        safeCell(bill.paymentMethod || ""),
         Number(bill.dishCount) || 0,
         Number(bill.netTotal) || 0,
-        bill.itemsSummary || "",
+        safeCell(bill.itemsSummary || ""),
         key
       ]);
 
@@ -143,19 +148,19 @@ function doPost(e) {
       for (let j = 0; j < items.length; j++) {
         const item = items[j];
         newItemRows.push([
-          bill.dateTimeBkk || "",
-          bill.orderNo || "",
-          String(bill.table || ""),
-          item.itemId || "",
-          item.name || "",
-          item.size || "",
-          item.noodle || "",
-          item.servingType || "",
+          safeCell(bill.dateTimeBkk || ""),
+          safeCell(bill.orderNo || ""),
+          safeCell(String(bill.table || "")),
+          safeCell(item.itemId || ""),
+          safeCell(item.name || ""),
+          safeCell(item.size || ""),
+          safeCell(item.noodle || ""),
+          safeCell(item.servingType || ""),
           Number(item.qty) || 0,
           Number(item.unitPrice) || 0,
           Number(item.lineTotal) || 0,
-          item.note || "",
-          item.status || "",
+          safeCell(item.note || ""),
+          safeCell(item.status || ""),
           key
         ]);
       }

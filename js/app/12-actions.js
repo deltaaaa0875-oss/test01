@@ -89,9 +89,35 @@ function adjustCustomerCartLine(state, lineId, action, delta) {
   (replacement || dialog.querySelector("[data-action=close]"))?.focus({ preventScroll: true });
 }
 
+function schedulePinLockoutTick() {
+  clearTimeout(ui.pinLockTimer);
+  if (customerTable || invalidTable || isStaffUnlocked()) return;
+  const remaining = ui.pinLockoutUntil - Date.now();
+  if (remaining <= 0) {
+    if (ui.pinLockoutUntil > 0) {
+      ui.pinLockoutUntil = 0;
+      ui.pinError = "";
+      savePinLockState(ui.pinAttempts, 0);
+      render();
+    }
+    return;
+  }
+  ui.pinLockTimer = setTimeout(() => {
+    if (ui.pinLockoutUntil <= Date.now()) {
+      ui.pinLockoutUntil = 0;
+      ui.pinError = "";
+      savePinLockState(ui.pinAttempts, 0);
+    }
+    render();
+    schedulePinLockoutTick();
+  }, Math.min(1000, remaining + 20));
+}
+
 function handleUndoAction(state) {
   const undo = ui.pendingUndo;
   if (!undo) return;
+  ui.pendingUndo = null;
+  clearTimeout(ui.toastTimer);
 
   if (undo.type === "remove-item") {
     const { orderId, itemIdx, itemRef, itemName: fallbackName, table } = undo;
@@ -151,7 +177,12 @@ const actionHandlers = {
   "set-lang": ({ value }) => {
     if (setLang(value)) {
       render();
-      app.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      if (dialog.open && dialog.querySelector(".settings-pane")) {
+        systemSettingsModal(readState(), ui.settingsTab);
+        dialog.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      } else {
+        app.querySelector(`[data-action="set-lang"][data-value="${value}"]`)?.focus({ preventScroll: true });
+      }
     }
   },
   "page": ({ value }) => {
@@ -237,14 +268,18 @@ const actionHandlers = {
     order.voidedAt = now;
     order.status = "void";
     dialog.close();
+    const voidedOrderId = order.id;
     saveAndRender(state, t("toastCancelledOrder", { no: orderNo(order.id) }), {
       type: "void-order",
       orderId: order.id,
       previousStatus,
       newlyVoidedIdx,
-      table: order.table
+      table: order.table,
+      onCommit: () => {
+        const latest = readState().orders.find(entry => entry.id === voidedOrderId && entry.status === "void");
+        if (latest) enqueueOrderForSheetSync(latest);
+      }
     });
-    enqueueOrderForSheetSync(order);
   },
   "ask-remove-item": ({ state, value }) => {
     const [orderIdStr, itemIdxStr] = String(value).split(":");
@@ -269,14 +304,18 @@ const actionHandlers = {
       order.voidedStage = previousStatus;
       order.voidedAt = Date.now();
       order.status = "void";
+      const voidedOrderId = order.id;
       saveAndRender(state, t("toastCancelledOrder", { no: orderNo(order.id) }), {
         type: "void-order",
         orderId: order.id,
         previousStatus,
         newlyVoidedIdx: [itemIdx],
-        table: order.table
+        table: order.table,
+        onCommit: () => {
+          const latest = readState().orders.find(entry => entry.id === voidedOrderId && entry.status === "void");
+          if (latest) enqueueOrderForSheetSync(latest);
+        }
       });
-      enqueueOrderForSheetSync(order);
     } else {
       saveAndRender(state, t("toastRemovedItem", { name: itemName(targetItem), no: orderNo(order.id) }), {
         type: "remove-item",
@@ -650,11 +689,13 @@ const actionHandlers = {
     }
     if (ui.pinBuffer.length < 4) return;
     if (verifyStaffPin(ui.pinBuffer)) {
+      clearTimeout(ui.pinLockTimer);
       setStaffUnlocked(true);
       ui.pinBuffer = "";
       ui.pinError = "";
       ui.pinAttempts = 0;
       ui.pinLockoutUntil = 0;
+      savePinLockState(0, 0);
       render();
       showToast(t("toastPinUnlocked"));
       Promise.resolve().then(() => flushSheetQueue());
@@ -665,8 +706,11 @@ const actionHandlers = {
         ui.pinLockoutUntil = now + PIN_LOCKOUT_MS;
         ui.pinAttempts = 0;
         ui.pinError = t("pinLockoutMsg", { seconds: Math.ceil(PIN_LOCKOUT_MS / 1000) });
+        savePinLockState(0, ui.pinLockoutUntil);
+        schedulePinLockoutTick();
       } else {
         ui.pinError = t("pinWrongMsg", { remaining: PIN_MAX_ATTEMPTS - ui.pinAttempts });
+        savePinLockState(ui.pinAttempts, 0);
       }
       render();
     }

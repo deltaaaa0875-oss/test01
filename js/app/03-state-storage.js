@@ -417,8 +417,13 @@ function parseAndValidateBackupJson(rawText) {
   return validateAndMigrateState(candidate);
 }
 
-function csvCell(val) {
+function sanitizeSpreadsheetText(val) {
   const str = String(val ?? "");
+  return /^[\s]*[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+}
+
+function csvCell(val) {
+  const str = sanitizeSpreadsheetText(val);
   return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
 }
 
@@ -588,6 +593,30 @@ function getActivePinHash() {
 
 function isUsingDefaultPin() {
   return getActivePinHash() === STAFF_DEFAULT_PIN_HASH;
+}
+
+function readPinLockState() {
+  try {
+    const raw = localStorage.getItem(staffPinLockKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const lockoutUntil = Number(parsed?.lockoutUntil) || 0;
+      const attempts = Math.max(0, Math.floor(Number(parsed?.attempts) || 0));
+      if (lockoutUntil > Date.now()) return { attempts: 0, lockoutUntil };
+      return { attempts, lockoutUntil: 0 };
+    }
+  } catch { /* Ignore storage errors. */ }
+  return { attempts: 0, lockoutUntil: 0 };
+}
+
+function savePinLockState(attempts, lockoutUntil) {
+  try {
+    if (!attempts && (!lockoutUntil || lockoutUntil <= Date.now())) {
+      localStorage.removeItem(staffPinLockKey);
+    } else {
+      localStorage.setItem(staffPinLockKey, JSON.stringify({ attempts, lockoutUntil }));
+    }
+  } catch { /* Ignore storage errors. */ }
 }
 
 function readStaffSessionUnlocked() {
