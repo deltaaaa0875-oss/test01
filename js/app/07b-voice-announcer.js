@@ -13,6 +13,7 @@ const NEURAL_VOICE_OPTIONS = [
 
 const NEURAL_VOICE_ID_SET = new Set(NEURAL_VOICE_OPTIONS.map(opt => opt.id));
 const NEURAL_CACHE_MAX = 30;
+const NEURAL_TTS_TIMEOUT_MS = 8000;
 
 const GEMINI_VOICE_OPTIONS = [
   { id: "Kore", gender: "female", toneKey: "voiceGeminiToneKore" },
@@ -26,6 +27,7 @@ const GEMINI_VOICE_OPTIONS = [
 const GEMINI_VOICE_ID_SET = new Set(GEMINI_VOICE_OPTIONS.map(opt => opt.id));
 const GEMINI_TTS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const GEMINI_CACHE_MAX = 20;
+const GEMINI_TTS_TIMEOUT_MS = 12000;
 
 const VOICE_DEFAULTS = {
   engine: "neural",                     // "neural" | "browser" | "gemini"
@@ -1174,6 +1176,7 @@ const VoiceAnnouncer = (() => {
 
     if (canTryNeural) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), NEURAL_TTS_TIMEOUT_MS) : null;
       activeAbortController = controller;
       try {
         const neuralText = item.segments.map(seg => seg.text).join("\n");
@@ -1182,11 +1185,13 @@ const VoiceAnnouncer = (() => {
           item,
           controller ? controller.signal : undefined
         );
+        if (timeoutId !== null) clearTimeout(timeoutId);
         if (activeAbortController === controller) activeAbortController = null;
         if (token !== runToken) return;
         await playAudioBlob(blob, item, token, { nativeRate: true });
         return;
       } catch {
+        if (timeoutId !== null) clearTimeout(timeoutId);
         if (activeAbortController === controller) activeAbortController = null;
         if (token !== runToken) return;
         if (typeof showToast === "function" && typeof t === "function") {
@@ -1206,14 +1211,17 @@ const VoiceAnnouncer = (() => {
 
     if (canTryGemini) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timeoutId = controller ? setTimeout(() => controller.abort(), GEMINI_TTS_TIMEOUT_MS) : null;
       activeAbortController = controller;
       try {
         const blob = await synthesizeGeminiSpeech(item.text, item, controller ? controller.signal : undefined);
+        if (timeoutId !== null) clearTimeout(timeoutId);
         if (activeAbortController === controller) activeAbortController = null;
         if (token !== runToken) return;
         await playAudioBlob(blob, item, token);
         return;
       } catch {
+        if (timeoutId !== null) clearTimeout(timeoutId);
         if (activeAbortController === controller) activeAbortController = null;
         if (token !== runToken) return;
         if (typeof showToast === "function" && typeof t === "function") {

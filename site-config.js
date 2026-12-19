@@ -20,7 +20,7 @@ window.POS_SITE_CONFIG = {
     secretToken: ""
   },
   voice: {
-    engine: "neural",
+    engine: "browser",
     enabled: true,
     chime: true,
     autoNewOrder: true,
