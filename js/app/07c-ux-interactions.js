@@ -427,15 +427,16 @@ function syncLoadedPhotos(root = document) {
     const wrap = img.closest(".food-photo.photo-custom");
     if (!wrap) return;
 
-    if (img.complete) {
-      wrap.classList.remove("is-loading");
-      if (img.naturalWidth > 0) {
-        wrap.classList.remove("is-broken");
-        wrap.classList.add("is-loaded");
-      } else {
-        wrap.classList.remove("is-loaded");
-        wrap.classList.add("is-broken");
-      }
+    if (img.complete && img.naturalWidth > 0) {
+      wrap.classList.remove("is-loading", "is-broken");
+      wrap.classList.add("is-loaded");
+      return;
+    }
+
+    const isLazy = img.getAttribute?.("loading") === "lazy" || img.loading === "lazy";
+    if (img.complete && img.naturalWidth === 0 && !isLazy) {
+      wrap.classList.remove("is-loading", "is-loaded");
+      wrap.classList.add("is-broken");
       return;
     }
 
@@ -448,9 +449,20 @@ function syncLoadedPhotos(root = document) {
     }, { once: true });
 
     img.addEventListener("error", () => {
+      const currentSrc = img.currentSrc || img.src || "";
+      const fallbackUrl = typeof stripCloudinaryTransform === "function"
+        ? stripCloudinaryTransform(currentSrc)
+        : "";
+      if (fallbackUrl && fallbackUrl !== currentSrc && img.dataset.cloudinaryFallbackTried !== "1") {
+        img.dataset.cloudinaryFallbackTried = "1";
+        wrap.classList.remove("is-broken", "is-loaded");
+        wrap.classList.add("is-loading");
+        img.src = fallbackUrl;
+        return;
+      }
       wrap.classList.remove("is-loading", "is-loaded");
       wrap.classList.add("is-broken");
-    }, { once: true });
+    });
   });
 }
 

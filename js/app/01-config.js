@@ -34,6 +34,11 @@ const STAFF_DEFAULT_PIN_HASH = "b987715fbfe726758ed025a313682ef91ede8617dc47ae3c
 const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 30 * 1000;
 
+function normalizePinHash(val) {
+  const str = String(val || "").trim().toLowerCase();
+  return /^[a-f0-9]{64}$/.test(str) ? str : "";
+}
+
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_MIMES = new Set([
   "image/jpeg",
@@ -103,6 +108,38 @@ const sizeOptions = [
 ];
 const sizeMap = Object.fromEntries(sizeOptions.map(opt => [opt.id, opt]));
 
+function normalizeSizePrices(raw, basePrice = 0) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out = {};
+  let hasAny = false;
+  for (const opt of sizeOptions) {
+    const num = Number(raw[opt.id]);
+    if (Number.isFinite(num) && num > 0) {
+      out[opt.id] = Math.round((num + Number.EPSILON) * 100) / 100;
+      hasAny = true;
+    }
+  }
+  if (!hasAny) return null;
+  const fallbackBase = out.regular || (Number.isFinite(Number(basePrice)) && Number(basePrice) > 0 ? Math.round((Number(basePrice) + Number.EPSILON) * 100) / 100 : 1);
+  for (const opt of sizeOptions) {
+    if (!(opt.id in out)) {
+      out[opt.id] = Math.round((fallbackBase + opt.extra + Number.EPSILON) * 100) / 100;
+    }
+  }
+  return out;
+}
+
+function getItemSizePrices(item) {
+  const base = Number.isFinite(Number(item?.price)) && Number(item.price) > 0 ? Number(item.price) : 0;
+  const custom = normalizeSizePrices(item?.sizePrices, base);
+  if (custom) return custom;
+  return {
+    regular: Math.round((base + Number.EPSILON) * 100) / 100,
+    special: Math.round((base + (sizeMap.special?.extra || 15) + Number.EPSILON) * 100) / 100,
+    jumbo: Math.round((base + (sizeMap.jumbo?.extra || 30) + Number.EPSILON) * 100) / 100
+  };
+}
+
 const noodleOptions = [
   { id: "sen-lek", label: "เส้นเล็ก" },
   { id: "sen-mee", label: "เส้นหมี่" },
@@ -111,6 +148,12 @@ const noodleOptions = [
   { id: "woonsen", label: "วุ้นเส้น" }
 ];
 const noodleMap = Object.fromEntries(noodleOptions.map(opt => [opt.id, opt]));
+
+const meatOptions = [
+  { id: "pork", label: "เนื้อหมู" },
+  { id: "beef", label: "เนื้อ" }
+];
+const meatMap = Object.fromEntries(meatOptions.map(opt => [opt.id, opt]));
 
 const paymentMethods = {
   cash: ["เงินสด", "banknote"],
@@ -142,8 +185,51 @@ const inferDefaultHasSize = item => item?.category === "จานหลัก";
 const inferDefaultHasNoodle = item => /ก๋วยเตี๋ยว|เตี๋ยว|บะหมี่|เส้น|noodle|vermicelli|面|麵|粉/i.test(
   [item?.name, item?.i18n?.th?.name, item?.i18n?.en?.name, item?.i18n?.zh?.name].filter(Boolean).join(" ")
 );
+const inferDefaultHasMeat = item => item?.category === "จานหลัก";
 const supportsSize = item => typeof item?.hasSize === "boolean" ? item.hasSize : inferDefaultHasSize(item);
 const supportsNoodle = item => typeof item?.hasNoodle === "boolean" ? item.hasNoodle : inferDefaultHasNoodle(item);
+const supportsMeat = item => typeof item?.hasMeat === "boolean" ? item.hasMeat : inferDefaultHasMeat(item);
+
+function normalizeDisabledNoodles(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const id = String(entry || "").trim();
+    if (noodleMap[id] && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function getDisabledNoodles(state) {
+  return normalizeDisabledNoodles(state?.settings?.disabledNoodles);
+}
+function isNoodleAvailable(state, noodleId) {
+  return Boolean(noodleMap[noodleId]) && !getDisabledNoodles(state).includes(noodleId);
+}
+function getAvailableNoodleOptions(state) {
+  const disabled = new Set(getDisabledNoodles(state));
+  return noodleOptions.filter(opt => !disabled.has(opt.id));
+}
+function getDefaultNoodle(state) {
+  return getAvailableNoodleOptions(state)[0]?.id || null;
+}
+
+function getItemDisabledNoodles(item) {
+  return normalizeDisabledNoodles(item?.disabledNoodles);
+}
+function isNoodleAvailableForItem(item, noodleId) {
+  return Boolean(noodleMap[noodleId]) && !getItemDisabledNoodles(item).includes(noodleId);
+}
+function getAvailableNoodlesForItem(item) {
+  const disabled = new Set(getItemDisabledNoodles(item));
+  return noodleOptions.filter(opt => !disabled.has(opt.id));
+}
+function getDefaultNoodleForItem(item) {
+  return getAvailableNoodlesForItem(item)[0]?.id || null;
+}
 
 const icons = {
   logo: '<path d="M3 13h18a9 9 0 0 1-18 0Zm3 8h12M8 9c-3-3 3-4 0-7m5 7c-3-3 3-4 0-7m5 7c-3-3 3-4 0-7"/>',

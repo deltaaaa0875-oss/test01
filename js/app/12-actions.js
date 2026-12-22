@@ -25,7 +25,8 @@ function openItemDraft(state, itemId, mode) {
     qty: 1,
     takeaway: false,
     size: supportsSize(item) ? "regular" : null,
-    noodle: supportsNoodle(item) ? "sen-lek" : null,
+    noodle: supportsNoodle(item) ? getDefaultNoodleForItem(item) : null,
+    meat: supportsMeat(item) ? "pork" : null,
     options: [],
     note: ""
   };
@@ -36,6 +37,13 @@ function editCartLineDraft(state, lineId, mode) {
   const targetCart = mode === "staff" ? ui.staffCart : ui.cart;
   const line = targetCart.find(entry => entry.lineId === lineId);
   if (!line) return;
+  const item = state.menu.find(entry => entry.id === line.itemId);
+  const noodle = item && supportsNoodle(item)
+    ? (line.noodle && isNoodleAvailableForItem(item, line.noodle) ? line.noodle : getDefaultNoodleForItem(item))
+    : null;
+  const meat = item && supportsMeat(item)
+    ? (line.meat && meatMap[line.meat] ? line.meat : "pork")
+    : null;
   ui.draftItem = {
     mode,
     lineId: line.lineId,
@@ -43,7 +51,8 @@ function editCartLineDraft(state, lineId, mode) {
     qty: line.qty,
     takeaway: Boolean(line.takeaway),
     size: line.size || null,
-    noodle: line.noodle || null,
+    noodle,
+    meat,
     options: [...(line.options || [])],
     note: line.note || ""
   };
@@ -574,13 +583,18 @@ const actionHandlers = {
     if (ui.orderSubmitting) return;
     const chosen = getStaffCart(state);
     if (chosen.length !== ui.staffCart.length) {
-      ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, noodle, options, note
+      ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, noodle, meat, options, note
       }));
       persistStaffCart();
       render();
       if (dialog.open) staffCartModal(state);
       showToast(t("toastSomeUnavailable"));
+      return;
+    }
+    if (chosen.some(line => line.noodleUnavailable)) {
+      if (dialog.open) staffCartModal(state);
+      showToast(t("toastNoodleUnavailableInCart"));
       return;
     }
     if (!chosen.length) return;
@@ -661,8 +675,17 @@ const actionHandlers = {
   },
   "draft-noodle": ({ state, value }) => {
     if (!ui.draftItem || !noodleMap[value]) return;
+    const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
+    if (!item || !isNoodleAvailableForItem(item, value)) return;
     preserveDialogScroll(() => {
       ui.draftItem.noodle = value;
+      itemModal(state);
+    });
+  },
+  "draft-meat": ({ state, value }) => {
+    if (!ui.draftItem || !meatMap[value]) return;
+    preserveDialogScroll(() => {
+      ui.draftItem.meat = value;
       itemModal(state);
     });
   },
@@ -693,12 +716,18 @@ const actionHandlers = {
       return;
     }
 
+    if (supportsNoodle(item) && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
+      showToast(t("allNoodlesSoldOutWarn"));
+      return;
+    }
+
     const normalized = {
       itemId: item.id,
       qty: draft.qty,
       takeaway: Boolean(draft.takeaway),
       size: supportsSize(item) ? (draft.size || "regular") : null,
-      noodle: supportsNoodle(item) ? (draft.noodle || "sen-lek") : null,
+      noodle: supportsNoodle(item) ? draft.noodle : null,
+      meat: supportsMeat(item) ? (draft.meat && meatMap[draft.meat] ? draft.meat : "pork") : null,
       options: [...draft.options].sort(),
       note: draft.note.trim()
     };
@@ -716,6 +745,7 @@ const actionHandlers = {
         Boolean(entry.takeaway),
         entry.size || null,
         entry.noodle || null,
+        entry.meat || null,
         [...(entry.options || [])].sort(),
         (entry.note || "").trim()
       ]);
@@ -774,13 +804,18 @@ const actionHandlers = {
     if (ui.orderSubmitting) return;
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
-      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, noodle, options, note
+      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, noodle, meat, options, note
       }));
       persistCart();
       render();
       cartModal(state);
       showToast(t("toastSomeUnavailable"));
+      return;
+    }
+    if (chosen.some(line => line.noodleUnavailable)) {
+      cartModal(state);
+      showToast(t("toastNoodleUnavailableInCart"));
       return;
     }
     if (!chosen.length) {
@@ -854,14 +889,27 @@ const actionHandlers = {
     ui.pinError = "";
     render();
   },
-  "pin-submit": () => {
+  "pin-submit": async ({ button }) => {
+    if (ui.pinSubmitting) return;
     const now = Date.now();
     if (ui.pinLockoutUntil > now) {
       render();
       return;
     }
     if (ui.pinBuffer.length < 4) return;
-    if (verifyStaffPin(ui.pinBuffer)) {
+    const enteredPin = ui.pinBuffer;
+    if (typeof refreshRemotePinHash === "function") {
+      ui.pinSubmitting = true;
+      if (button) button.disabled = true;
+      try {
+        await refreshRemotePinHash({ timeoutMs: 4000 });
+      } finally {
+        ui.pinSubmitting = false;
+        if (button && button.isConnected !== false) button.disabled = false;
+      }
+    }
+    const matched = verifyStaffPin(enteredPin);
+    if (matched) {
       clearTimeout(ui.pinLockTimer);
       setStaffUnlocked(true, { remember: ui.pinRemember });
       ui.pinBuffer = "";

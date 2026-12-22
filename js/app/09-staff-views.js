@@ -406,10 +406,14 @@ function menuResults(state) {
 
   const rows = items.map(item => {
     const displayName = itemName(item);
+    const disabledNoodleCount = supportsNoodle(item) ? getItemDisabledNoodles(item).length : 0;
+    const noodleNote = disabledNoodleCount > 0
+      ? ` <span class="menu-soldout-note">· ${t("menuSoldOutNoodlesTag", { count: disabledNoodleCount })}</span>`
+      : "";
     return `<div class="menu-row">
       <div class="menu-name">
         ${photo(item, "thumb")}
-        <div><strong>${escapeHtml(displayName)}</strong><small>${escapeHtml(tCategory(item.category))}</small></div>
+        <div><strong>${escapeHtml(displayName)}</strong><small>${escapeHtml(tCategory(item.category))}${noodleNote}</small></div>
       </div>
       <strong class="menu-price">${money(item.price)}</strong>
       <div class="menu-controls">

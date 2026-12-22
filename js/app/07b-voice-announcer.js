@@ -569,6 +569,10 @@ function buildOrderAnnouncementSegments(order, cfg = readVoiceConfig()) {
       item.noodle && typeof NOODLE_I18N === "object"
         ? (NOODLE_I18N[item.noodle]?.[speechLang] || "")
         : "";
+    const meat =
+      item.meat && typeof MEAT_I18N === "object"
+        ? (MEAT_I18N[item.meat]?.[speechLang] || "")
+        : "";
     const size =
       item.size && item.size !== "regular" && typeof SIZE_I18N === "object"
         ? (SIZE_I18N[item.size]?.[speechLang] || "")
@@ -580,14 +584,14 @@ function buildOrderAnnouncementSegments(order, cfg = readVoiceConfig()) {
     let noteText = "";
 
     if (speechLang === "en") {
-      mainText = `${activeItems.length > 1 ? `Item ${idx + 1}: ` : ""}${qty} ${name}${noodle ? ", " + noodle : ""}${size ? ", " + size : ""}${takeaway ? ", takeaway" : ""}`;
+      mainText = `${activeItems.length > 1 ? `Item ${idx + 1}: ` : ""}${qty} ${name}${noodle ? ", " + noodle : ""}${meat ? ", " + meat : ""}${size ? ", " + size : ""}${takeaway ? ", takeaway" : ""}`;
       if (note) noteText = `Note: ${note}`;
     } else if (speechLang === "zh") {
-      mainText = `${activeItems.length > 1 ? `第${idx + 1}项，` : ""}${name}${noodle ? " " + noodle : ""}${size ? " " + size : ""}${takeaway ? " 打包" : ""} ${qty}份`;
+      mainText = `${activeItems.length > 1 ? `第${idx + 1}项，` : ""}${name}${noodle ? " " + noodle : ""}${meat ? " " + meat : ""}${size ? " " + size : ""}${takeaway ? " 打包" : ""} ${qty}份`;
       if (note) noteText = `备注 ${note}`;
     } else {
       const classifier = inferThaiClassifier(item);
-      mainText = `${activeItems.length > 1 ? `รายการที่ ${idx + 1} ` : ""}${name}${noodle ? " " + noodle : ""}${size ? " " + size : ""}${takeaway ? " สั่งกลับบ้าน" : ""} จำนวน ${qty} ${classifier}`
+      mainText = `${activeItems.length > 1 ? `รายการที่ ${idx + 1} ` : ""}${name}${noodle ? " " + noodle : ""}${meat ? " " + meat : ""}${size ? " " + size : ""}${takeaway ? " สั่งกลับบ้าน" : ""} จำนวน ${qty} ${classifier}`
         .replace(/\s+/g, " ")
         .trim();
       if (note) noteText = `หมายเหตุ ${note}`;
@@ -659,6 +663,7 @@ function buildVoiceSampleOrder() {
         qty: 2,
         size: "special",
         noodle: "sen-lek",
+        meat: "pork",
         takeaway: false,
         note: "ไม่เผ็ด ไม่ใส่ผัก"
       },

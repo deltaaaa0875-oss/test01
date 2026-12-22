@@ -185,8 +185,12 @@ const matchesTableFilter = (status, choice) =>
   choice === "all" || (choice === "busy" ? status !== "free" : status === choice);
 
 function lineUnitPrice(item, sizeId) {
-  const extra = sizeId && sizeMap[sizeId] ? sizeMap[sizeId].extra : 0;
-  return roundMoney(item.price + extra);
+  if (sizeId && sizeMap[sizeId]) {
+    const custom = item?.sizePrices && typeof item.sizePrices === "object" ? Number(item.sizePrices[sizeId]) : NaN;
+    if (Number.isFinite(custom) && custom > 0) return roundMoney(custom);
+    return roundMoney(item.price + sizeMap[sizeId].extra);
+  }
+  return roundMoney(item.price);
 }
 
 function resolveCart(state, list) {
@@ -195,7 +199,12 @@ function resolveCart(state, list) {
       const item = state.menu.find(entry => entry.id === line.itemId && entry.available);
       if (!item) return null;
       const size = supportsSize(item) ? (line.size && sizeMap[line.size] ? line.size : "regular") : null;
-      const noodle = supportsNoodle(item) ? (line.noodle && noodleMap[line.noodle] ? line.noodle : "sen-lek") : null;
+      const needNoodle = supportsNoodle(item);
+      const noodle = needNoodle
+        ? (line.noodle && noodleMap[line.noodle] ? line.noodle : getDefaultNoodleForItem(item))
+        : null;
+      const noodleUnavailable = Boolean(needNoodle && (!noodle || !isNoodleAvailableForItem(item, noodle)));
+      const meat = supportsMeat(item) ? (line.meat && meatMap[line.meat] ? line.meat : "pork") : null;
       return {
         ...item,
         basePrice: item.price,
@@ -205,6 +214,8 @@ function resolveCart(state, list) {
         takeaway: Boolean(line.takeaway),
         size,
         noodle,
+        noodleUnavailable,
+        meat,
         options: line.options || [],
         note: line.note || ""
       };
@@ -220,7 +231,7 @@ function cartQtyForItem(itemId, list = ui.cart) {
 }
 
 function buildOrderItems(chosen) {
-  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, noodle, options, note }) => ({
+  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, noodle, meat, options, note }) => ({
     itemId: id,
     name,
     ...(i18n ? { i18n: structuredClone(i18n) } : {}),
@@ -231,6 +242,7 @@ function buildOrderItems(chosen) {
     takeaway: Boolean(takeaway),
     size: size || null,
     noodle: noodle || null,
+    meat: meat || null,
     options: [...(options || [])],
     note: (note || "").trim()
   }));

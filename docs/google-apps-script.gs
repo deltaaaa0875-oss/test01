@@ -47,7 +47,8 @@ const ITEMS_HEADERS = [
   "ยอดรวมรายการ (บาท)",
   "หมายเหตุ",
   "สถานะรายการ",
-  "SyncKey"
+  "SyncKey",
+  "เนื้อสัตว์"
 ];
 
 function safeCell(val) {
@@ -161,7 +162,8 @@ function doPost(e) {
           Number(item.lineTotal) || 0,
           safeCell(item.note || ""),
           safeCell(item.status || ""),
-          key
+          key,
+          safeCell(item.meat || "")
         ]);
       }
     }

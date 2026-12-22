@@ -4,13 +4,28 @@
 // ============================================================================
 
 const seedMenu = [
-  { id: "m1", name: "ก๋วยเตี๋ยวเรือหมู", category: "จานหลัก", price: 65, description: "น้ำซุปเข้มข้น หอมเครื่องเทศ เสิร์ฟพร้อมลูกชิ้นหมู", image: 0, available: true, hasSize: true, hasNoodle: true },
-  { id: "m2", name: "ข้าวกะเพราหมูไข่ดาว", category: "จานหลัก", price: 85, description: "กะเพราหมูผัดพริกหอม ๆ กับไข่ดาวกรอบ", image: 1, available: true, hasSize: true, hasNoodle: false },
-  { id: "m3", name: "เกี๊ยวหมูทอด", category: "ของทานเล่น", price: 55, description: "เกี๊ยวไส้หมูกรอบ เสิร์ฟคู่กับน้ำจิ้มหวาน", image: 2, available: true, hasSize: false, hasNoodle: false },
-  { id: "m4", name: "ชาไทยเย็น", category: "เครื่องดื่ม", price: 45, description: "ชาไทยหอมเข้ม ชงกับนมสด", image: 3, available: true, hasSize: false, hasNoodle: false },
-  { id: "m5", name: "ไอศกรีมกะทิ", category: "ของหวาน", price: 49, description: "ไอศกรีมกะทิกลิ่นหอม รสหวานกำลังดี", image: 4, available: true, hasSize: false, hasNoodle: false },
-  { id: "m6", name: "ก๋วยเตี๋ยวต้มยำ", category: "จานหลัก", price: 75, description: "ต้มยำรสจัดจ้าน หอมมะนาวและถั่วคั่ว", image: 5, available: true, hasSize: true, hasNoodle: true }
+  { id: "m1", name: "ก๋วยเตี๋ยวเรือหมู", category: "จานหลัก", price: 65, description: "น้ำซุปเข้มข้น หอมเครื่องเทศ เสิร์ฟพร้อมลูกชิ้นหมู", image: 0, available: true, hasSize: true, hasNoodle: true, hasMeat: true },
+  { id: "m2", name: "ข้าวกะเพราหมูไข่ดาว", category: "จานหลัก", price: 85, description: "กะเพราหมูผัดพริกหอม ๆ กับไข่ดาวกรอบ", image: 1, available: true, hasSize: true, hasNoodle: false, hasMeat: true },
+  { id: "m3", name: "เกี๊ยวหมูทอด", category: "ของทานเล่น", price: 55, description: "เกี๊ยวไส้หมูกรอบ เสิร์ฟคู่กับน้ำจิ้มหวาน", image: 2, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m4", name: "ชาไทยเย็น", category: "เครื่องดื่ม", price: 45, description: "ชาไทยหอมเข้ม ชงกับนมสด", image: 3, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m5", name: "ไอศกรีมกะทิ", category: "ของหวาน", price: 49, description: "ไอศกรีมกะทิกลิ่นหอม รสหวานกำลังดี", image: 4, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m6", name: "ก๋วยเตี๋ยวต้มยำ", category: "จานหลัก", price: 75, description: "ต้มยำรสจัดจ้าน หอมมะนาวและถั่วคั่ว", image: 5, available: true, hasSize: true, hasNoodle: true, hasMeat: true }
 ];
+
+function normalizeOrderItemMeat(item) {
+  let meat = item?.meat && meatMap[item.meat] ? item.meat : null;
+  const rawOptions = Array.isArray(item?.options) ? item.options : [];
+  const options = [];
+  for (const opt of rawOptions) {
+    const match = typeof opt === "string" ? opt.trim().match(/^meat:(pork|beef)$/i) : null;
+    if (match) {
+      if (!meat) meat = match[1].toLowerCase();
+    } else {
+      options.push(opt);
+    }
+  }
+  return { meat, options };
+}
 
 function defaultArchivedSummary() {
   return {
@@ -27,14 +42,15 @@ function defaultArchivedSummary() {
 function initialState() {
   const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
   const tableCount = clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT);
+  const disabledNoodles = normalizeDisabledNoodles(siteCfg.disabledNoodles);
   const menu = Array.isArray(siteCfg.menu) && siteCfg.menu.length > 0
-    ? validateAndMigrateState({ menu: siteCfg.menu, orders: [], settings: { tableCount } }).menu
+    ? validateAndMigrateState({ menu: siteCfg.menu, orders: [], settings: { tableCount, disabledNoodles } }).menu
     : structuredClone(seedMenu);
 
   if (siteCfg.productionMode === true) {
     return {
       schemaVersion: SCHEMA_VERSION,
-      settings: { tableCount },
+      settings: { tableCount, disabledNoodles, staffPinHash: "" },
       menu,
       orders: [],
       archivedSummary: defaultArchivedSummary(),
@@ -55,7 +71,7 @@ function initialState() {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount },
+    settings: { tableCount, disabledNoodles, staffPinHash: "" },
     menu,
     orders: [
       {
@@ -63,7 +79,7 @@ function initialState() {
         table: "01",
         status: "new",
         items: [
-          item(0, 2, { size: "special", noodle: "sen-lek", price: 80, note: "ไม่เผ็ด ไม่ใส่ผัก" }),
+          item(0, 2, { size: "special", noodle: "sen-lek", meat: "pork", price: 80, note: "ไม่เผ็ด ไม่ใส่ผัก" }),
           item(2, 1, { takeaway: true }),
           item(3, 2, { takeaway: true, note: "หวานน้อย" })
         ],
@@ -74,7 +90,7 @@ function initialState() {
         table: "02",
         status: "cooking",
         items: [
-          item(1, 2, { size: "special", price: 100, note: "เผ็ดมาก" })
+          item(1, 2, { size: "special", meat: "pork", price: 100, note: "เผ็ดมาก" })
         ],
         createdAt: Date.now() - 480000
       },
@@ -83,7 +99,7 @@ function initialState() {
         table: "04",
         status: "served",
         items: [
-          item(5, 2, { size: "regular", noodle: "bamee", takeaway: true, note: "แยกน้ำ ไม่ถั่วงอก" }),
+          item(5, 2, { size: "regular", noodle: "bamee", meat: "beef", takeaway: true, note: "แยกน้ำ ไม่ถั่วงอก" }),
           item(3, 1)
         ],
         createdAt: Date.now() - 1260000
@@ -93,8 +109,8 @@ function initialState() {
         table: "07",
         status: "cooking",
         items: [
-          item(0, 1, { size: "jumbo", noodle: "sen-mee", price: 95 }),
-          item(1, 1, { size: "regular", takeaway: true, note: "ไม่เผ็ด" })
+          item(0, 1, { size: "jumbo", noodle: "sen-mee", meat: "beef", price: 95 }),
+          item(1, 1, { size: "regular", meat: "pork", takeaway: true, note: "ไม่เผ็ด" })
         ],
         createdAt: Date.now() - 360000
       }
@@ -135,6 +151,14 @@ function validateAndMigrateState(raw) {
       };
       base.hasSize = typeof entry.hasSize === "boolean" ? entry.hasSize : inferDefaultHasSize(base);
       base.hasNoodle = typeof entry.hasNoodle === "boolean" ? entry.hasNoodle : inferDefaultHasNoodle(base);
+      base.hasMeat = typeof entry.hasMeat === "boolean" ? entry.hasMeat : inferDefaultHasMeat(base);
+      base.disabledNoodles = normalizeDisabledNoodles(entry.disabledNoodles);
+      const normalizedSizePrices = base.hasSize ? normalizeSizePrices(entry.sizePrices, price) : null;
+      if (normalizedSizePrices) {
+        base.sizePrices = normalizedSizePrices;
+      } else {
+        delete base.sizePrices;
+      }
       return base;
     });
 
@@ -157,15 +181,19 @@ function validateAndMigrateState(raw) {
       const status = validStatuses.has(order.status) ? order.status : "new";
       const items = (Array.isArray(order.items) ? order.items : [])
         .filter(item => item && typeof item === "object")
-        .map(item => ({
-          ...item,
-          name: String(item.name || ""),
-          price: Math.max(0, safeMoneyRound(item.price)),
-          qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
-          takeaway: Boolean(item.takeaway),
-          options: Array.isArray(item.options) ? item.options : [],
-          note: String(item.note || "")
-        }));
+        .map(item => {
+          const { meat, options } = normalizeOrderItemMeat(item);
+          return {
+            ...item,
+            name: String(item.name || ""),
+            price: Math.max(0, safeMoneyRound(item.price)),
+            qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
+            takeaway: Boolean(item.takeaway),
+            meat,
+            options,
+            note: String(item.note || "")
+          };
+        });
       return {
         ...order,
         id,
@@ -178,6 +206,8 @@ function validateAndMigrateState(raw) {
 
   const requestedCount = clampTableCount(raw.settings?.tableCount ?? DEFAULT_TABLE_COUNT);
   const tableCount = clampTableCount(Math.max(requestedCount, maxOrderTableNum));
+  const disabledNoodles = normalizeDisabledNoodles(raw.settings?.disabledNoodles);
+  const staffPinHash = normalizePinHash(raw.settings?.staffPinHash);
 
   const rawArchived = raw.archivedSummary && typeof raw.archivedSummary === "object"
     ? raw.archivedSummary
@@ -194,7 +224,7 @@ function validateAndMigrateState(raw) {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount },
+    settings: { tableCount, disabledNoodles, staffPinHash },
     menu,
     orders,
     archivedSummary,
@@ -317,6 +347,7 @@ const DataStore = (() => {
       cachedState = validateAndMigrateState(adapter.load());
       isLoaded = true;
       syncCustomerTableContext(cachedState);
+      syncLocalPinFromState(cachedState);
     }
     return cachedState;
   }
@@ -325,6 +356,7 @@ const DataStore = (() => {
     cachedState = validateAndMigrateState(adapter.load());
     isLoaded = true;
     syncCustomerTableContext(cachedState);
+    syncLocalPinFromState(cachedState);
     return cachedState;
   }
 
@@ -335,6 +367,7 @@ const DataStore = (() => {
     cachedState = normalized;
     isLoaded = true;
     syncCustomerTableContext(normalized);
+    syncLocalPinFromState(normalized);
     return Boolean(adapter.save(normalized));
   }
 
@@ -426,6 +459,7 @@ const DataStore = (() => {
 
   return {
     read,
+    peek: () => cachedState,
     reload,
     save,
     commitOrderAsync,
@@ -589,6 +623,7 @@ function collectAllSettings(state = readState(), { includeSecrets = false, inclu
     exportedAt: new Date().toISOString(),
     productionMode: Boolean(productionMode),
     tableCount: clampTableCount(state?.settings?.tableCount ?? siteCfg.tableCount ?? DEFAULT_TABLE_COUNT),
+    disabledNoodles: getDisabledNoodles(state),
     staffPinHash: getActivePinHash(),
     cloudinary: {
       cloudName: cloudCfg.cloudName,
@@ -646,10 +681,17 @@ function applyImportedSettings(rawConfig, state = readState(), { preserveExistin
     appliedKeys.push("tableCount");
   }
 
+  if (Array.isArray(src.disabledNoodles)) {
+    target.settings = { ...(target.settings || {}), disabledNoodles: normalizeDisabledNoodles(src.disabledNoodles) };
+    appliedKeys.push("disabledNoodles");
+  }
+
   if (typeof src.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(src.staffPinHash.trim())) {
+    const cleanPinHash = normalizePinHash(src.staffPinHash);
     try {
-      localStorage.setItem(staffPinHashKey, src.staffPinHash.trim().toLowerCase());
+      localStorage.setItem(staffPinHashKey, cleanPinHash);
     } catch { /* Ignore storage errors. */ }
+    target.settings = { ...(target.settings || {}), staffPinHash: cleanPinHash };
     appliedKeys.push("staffPinHash");
   }
 
@@ -728,7 +770,9 @@ function resetLocalSettingOverrides(state = readState()) {
   const target = state && typeof state === "object" ? state : readState();
   target.settings = {
     ...(target.settings || {}),
-    tableCount: clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT)
+    tableCount: clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT),
+    disabledNoodles: normalizeDisabledNoodles(siteCfg.disabledNoodles),
+    staffPinHash: ""
   };
   saveState(target);
   return target;
@@ -872,6 +916,7 @@ function normalizeCartLines(parsed) {
     takeaway: Boolean(line.takeaway),
     size: line.size || null,
     noodle: line.noodle || null,
+    meat: line.meat && meatMap[line.meat] ? line.meat : null,
     options: Array.isArray(line.options) ? line.options : [],
     note: line.note || ""
   }));
@@ -930,15 +975,33 @@ function persistStaffCart() {
 
 // --- Staff PIN Security ---
 
-function getActivePinHash() {
+function syncLocalPinFromState(state) {
+  const hash = normalizePinHash(state?.settings?.staffPinHash);
+  if (!hash) return "";
   try {
-    const saved = localStorage.getItem(staffPinHashKey);
-    if (saved && /^[a-f0-9]{64}$/i.test(saved.trim())) return saved.trim().toLowerCase();
+    const prev = normalizePinHash(localStorage.getItem(staffPinHashKey));
+    if (prev !== hash) {
+      localStorage.setItem(staffPinHashKey, hash);
+    }
+    const remembered = normalizePinHash(localStorage.getItem(staffRememberKey));
+    if (remembered && remembered !== hash) {
+      localStorage.removeItem(staffRememberKey);
+    }
   } catch { /* Ignore storage errors. */ }
-  const siteHash = typeof getSiteConfig === "function" ? getSiteConfig().staffPinHash : "";
-  if (typeof siteHash === "string" && /^[a-f0-9]{64}$/i.test(siteHash.trim())) {
-    return siteHash.trim().toLowerCase();
-  }
+  return hash;
+}
+
+function getActivePinHash(stateOverride = null) {
+  const activeState = stateOverride
+    || (typeof DataStore === "object" && typeof DataStore.peek === "function" ? DataStore.peek() : null);
+  const syncedHash = normalizePinHash(activeState?.settings?.staffPinHash);
+  if (syncedHash) return syncedHash;
+  try {
+    const saved = normalizePinHash(localStorage.getItem(staffPinHashKey));
+    if (saved) return saved;
+  } catch { /* Ignore storage errors. */ }
+  const siteHash = normalizePinHash(typeof getSiteConfig === "function" ? getSiteConfig().staffPinHash : "");
+  if (siteHash) return siteHash;
   return STAFF_DEFAULT_PIN_HASH;
 }
 
@@ -1022,7 +1085,7 @@ function verifyStaffPin(pin) {
   return hashPin(pin) === getActivePinHash();
 }
 
-function updateStaffPin(newPin) {
+function updateStaffPin(newPin, state = null) {
   const clean = String(newPin || "").trim();
   if (!/^\d{4,8}$/.test(clean)) return null;
   const hashed = hashPin(clean);
@@ -1032,5 +1095,10 @@ function updateStaffPin(newPin) {
       localStorage.setItem(staffRememberKey, hashed);
     }
   } catch { /* Ignore storage errors. */ }
+  const targetState = state && typeof state === "object" ? state : readState();
+  targetState.settings = { ...(targetState.settings || {}), staffPinHash: hashed };
+  if (typeof saveState === "function") {
+    saveState(targetState);
+  }
   return hashed;
 }

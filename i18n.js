@@ -83,6 +83,11 @@ const NOODLE_I18N = {
   woonsen: { th: "วุ้นเส้น", en: "Glass Noodles", zh: "粉丝" }
 };
 
+const MEAT_I18N = {
+  pork: { th: "เนื้อหมู", en: "Pork", zh: "猪肉" },
+  beef: { th: "เนื้อ", en: "Beef", zh: "牛肉" }
+};
+
 const PAY_METHOD_I18N = {
   cash: {
     th: { label: "เงินสด", desc: "รับเงินสดหน้าร้าน" },
@@ -329,6 +334,19 @@ const MESSAGES = {
     servingTypeTitle: "รูปแบบการทาน",
     pickOneReq: "เลือก 1",
     chooseNoodleTitle: "เลือกเส้น",
+    chooseMeatTitle: "เลือกเนื้อ",
+    noodleStockTitle: "สถานะเส้น",
+    noodleStockDesc: "แตะเพื่อเลือกเปิดหรือปิดชนิดเส้นที่มีจำหน่าย (เส้นที่ปิดจะแสดงว่าหมดในหน้าสั่งอาหาร)",
+    noodleAvailCount: ({ available, total }) => `มีพร้อมขาย ${available}/${total} ชนิด`,
+    noodleAvailOn: "มี",
+    noodleAvailOff: "หมด",
+    noodleSoldOutBadge: "หมด",
+    allNoodlesSoldOutWarn: "เส้นหมดทุกรายการชั่วคราว",
+    toggleNoodleAvailAria: ({ name }) => `สลับสถานะ ${name}`,
+    toastNoodleAvailOn: ({ name }) => `แสดง "${name}" ว่ามีจำหน่ายแล้ว`,
+    toastNoodleAvailOff: ({ name }) => `แสดง "${name}" ว่าหมดแล้ว`,
+    toastNoodleUnavailableInCart: "เส้นบางรายการในตะกร้าหมดแล้ว กรุณาแก้ไขตัวเลือกก่อนส่งออเดอร์",
+    cartNoodleSoldOutHint: "เส้นที่เลือกหมดแล้ว กรุณากดแก้ไขตัวเลือกเพื่อเปลี่ยนเส้น",
     chooseSizeTitle: "ขนาด (Size)",
     chooseSizeAria: "เลือกขนาด",
     basePriceLabel: "ราคาปกติ",
@@ -486,7 +504,11 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "ตัวเลือกเพิ่มเติมสำหรับเมนูนี้",
     fieldHasSizeCheckbox: "มีตัวเลือกขนาด (ธรรมดา / พิเศษ / จัมโบ้)",
+    fieldSizePricesSubLabel: "กำหนดราคาตามขนาด (บาท)",
     fieldHasNoodleCheckbox: "มีตัวเลือกชนิดเส้น",
+    fieldNoodleAvailSubLabel: "เลือกเส้นที่มีสำหรับเมนูนี้",
+    menuSoldOutNoodlesTag: ({ count }) => `เส้นหมด ${count} ชนิด`,
+    fieldHasMeatCheckbox: "มีตัวเลือกเนื้อสัตว์ (เนื้อหมู / เนื้อ)",
     priceInvalidMsg: "กรุณาระบุราคาที่มากกว่า 0",
 
     paginationAria: "เปลี่ยนหน้าประวัติการขาย",
@@ -502,6 +524,11 @@ const MESSAGES = {
     toastPinFormatInvalid: "รหัส PIN ใหม่ต้องเป็นตัวเลข 4–8 หลัก",
     toastPinMismatch: "การยืนยันรหัส PIN ใหม่ไม่ตรงกัน",
     toastPinUpdated: "เปลี่ยนรหัส PIN พนักงานเรียบร้อยแล้ว",
+    toastPinSyncedCloud: "เปลี่ยนรหัส PIN และซิงก์ขึ้นคลาวด์แล้ว (เครื่องอื่นใช้รหัสใหม่ได้ทันที)",
+    toastPinUpdatedLocalOnly: "เปลี่ยนรหัส PIN เฉพาะเครื่องนี้แล้ว — กรุณาล็อกอินบัญชีพนักงานในแท็บคลาวด์เพื่อซิงก์ให้เครื่องอื่น",
+    toastPinSyncFail: ({ error }) => `เปลี่ยนรหัส PIN ในเครื่องแล้ว แต่ซิงก์ขึ้นคลาวด์ไม่สำเร็จ: ${error}`,
+    pinCloudSignedInBanner: ({ email }) => `ซิงก์รหัส PIN อัตโนมัติผ่าน Supabase (${email}) — เมื่อเปลี่ยนรหัส เครื่องอื่นจะใช้รหัสใหม่ได้ทันที`,
+    pinCloudSignedOutBanner: "ยังไม่ได้ล็อกอินบัญชีพนักงานในแท็บคลาวด์ — หากเปลี่ยนรหัสตอนนี้ จะมีผลเฉพาะเครื่องนี้เท่านั้น",
     toastPinHashCopied: "คัดลอกค่า PIN Hash แล้ว",
     toastSettingsSaved: "บันทึกการตั้งค่าเรียบร้อยแล้ว",
     toastSheetsTestOk: ({ name }) => `เชื่อมต่อ "${name}" สำเร็จ`,
@@ -535,7 +562,7 @@ const MESSAGES = {
     voiceAutoStaffOrderLabel: "อ่านเมื่อพนักงานกดส่งออเดอร์",
     voiceAutoPaymentLabel: "อ่านสรุปยอดเมื่อปิดบิลรับชำระเงิน",
     voiceDetailLabel: "ระดับรายละเอียดในการอ่าน",
-    voiceDetailDetailed: "แบบละเอียด (ชื่อเมนู, เส้น, ขนาด, กลับบ้าน, หมายเหตุ)",
+    voiceDetailDetailed: "แบบละเอียด (ชื่อเมนู, เส้น, เนื้อ, ขนาด, กลับบ้าน, หมายเหตุ)",
     voiceDetailSummary: "แบบสั้น (เฉพาะโต๊ะและจำนวนรายการ)",
     voiceLangModeLabel: "ภาษาที่ใช้ในการอ่าน",
     voiceLangTh: "ภาษาไทยเสมอ",
@@ -932,6 +959,19 @@ const MESSAGES = {
     servingTypeTitle: "Dining Option",
     pickOneReq: "Pick 1",
     chooseNoodleTitle: "Choose Noodles",
+    chooseMeatTitle: "Choose Meat",
+    noodleStockTitle: "Noodle Availability",
+    noodleStockDesc: "Tap to mark which noodle types are available or sold out in the ordering menu",
+    noodleAvailCount: ({ available, total }) => `${available}/${total} available`,
+    noodleAvailOn: "Available",
+    noodleAvailOff: "Sold out",
+    noodleSoldOutBadge: "Sold out",
+    allNoodlesSoldOutWarn: "All noodle types are currently sold out",
+    toggleNoodleAvailAria: ({ name }) => `Toggle ${name} availability`,
+    toastNoodleAvailOn: ({ name }) => `"${name}" marked as available`,
+    toastNoodleAvailOff: ({ name }) => `"${name}" marked as sold out`,
+    toastNoodleUnavailableInCart: "Some selected noodles in your cart are sold out. Please edit options first.",
+    cartNoodleSoldOutHint: "Selected noodle is sold out — please edit options",
     chooseSizeTitle: "Portion Size",
     chooseSizeAria: "Choose size",
     basePriceLabel: "Base price",
@@ -1087,7 +1127,11 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "Customization Options",
     fieldHasSizeCheckbox: "Enable size selection (Regular / Special / Jumbo)",
+    fieldSizePricesSubLabel: "Price per size (THB)",
     fieldHasNoodleCheckbox: "Enable noodle type selection",
+    fieldNoodleAvailSubLabel: "Available noodles for this dish",
+    menuSoldOutNoodlesTag: ({ count }) => `${count} noodle(s) sold out`,
+    fieldHasMeatCheckbox: "Enable meat selection (Pork / Beef)",
     priceInvalidMsg: "Please enter a valid price greater than 0",
 
     paginationAria: "Sales history pagination",
@@ -1103,6 +1147,11 @@ const MESSAGES = {
     toastPinFormatInvalid: "New PIN must be 4–8 digits",
     toastPinMismatch: "New PIN confirmation does not match",
     toastPinUpdated: "Staff PIN updated",
+    toastPinSyncedCloud: "Staff PIN updated and synced to cloud (other devices can use it immediately)",
+    toastPinUpdatedLocalOnly: "Staff PIN updated on this device only — sign in on the Cloud tab to sync across devices",
+    toastPinSyncFail: ({ error }) => `Staff PIN updated locally, but cloud sync failed: ${error}`,
+    pinCloudSignedInBanner: ({ email }) => `Auto-syncing PIN via Supabase (${email}) — changes apply to all devices`,
+    pinCloudSignedOutBanner: "Not signed in to staff cloud account — PIN changes will apply to this device only",
     toastPinHashCopied: "PIN hash copied to clipboard",
     toastSettingsSaved: "Settings saved",
     toastSheetsTestOk: ({ name }) => `Connected to "${name}" successfully`,
@@ -1136,7 +1185,7 @@ const MESSAGES = {
     voiceAutoStaffOrderLabel: "Announce when staff submits an order",
     voiceAutoPaymentLabel: "Announce payment summary when closing a bill",
     voiceDetailLabel: "Announcement Detail",
-    voiceDetailDetailed: "Detailed (items, noodle, size, takeaway, notes)",
+    voiceDetailDetailed: "Detailed (items, noodle, meat, size, takeaway, notes)",
     voiceDetailSummary: "Summary (table and item count only)",
     voiceLangModeLabel: "Speech Language",
     voiceLangTh: "Thai always",
@@ -1533,6 +1582,19 @@ const MESSAGES = {
     servingTypeTitle: "就餐方式",
     pickOneReq: "必选 1 项",
     chooseNoodleTitle: "选择面条",
+    chooseMeatTitle: "选择肉类",
+    noodleStockTitle: "面条供应状态",
+    noodleStockDesc: "点击切换各面条有货或售罄（售罄面条将在点餐页显示售罄）",
+    noodleAvailCount: ({ available, total }) => `可售 ${available}/${total} 种`,
+    noodleAvailOn: "有货",
+    noodleAvailOff: "售罄",
+    noodleSoldOutBadge: "售罄",
+    allNoodlesSoldOutWarn: "所有面条暂时售罄",
+    toggleNoodleAvailAria: ({ name }) => `切换${name}供应状态`,
+    toastNoodleAvailOn: ({ name }) => `已将「${name}」设为有货`,
+    toastNoodleAvailOff: ({ name }) => `已将「${name}」设为售罄`,
+    toastNoodleUnavailableInCart: "购物车中部分面条已售罄，请先修改选项后再提交",
+    cartNoodleSoldOutHint: "所选面条已售罄，请点击修改选项更换",
     chooseSizeTitle: "份量规格",
     chooseSizeAria: "选择份量",
     basePriceLabel: "标准价",
@@ -1688,7 +1750,11 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "菜品可选配置",
     fieldHasSizeCheckbox: "启用分量选择（普通 / 加量 / 超大份）",
+    fieldSizePricesSubLabel: "按分量设置价格（泰铢）",
     fieldHasNoodleCheckbox: "启用面条种类选择",
+    fieldNoodleAvailSubLabel: "此菜品可选面条",
+    menuSoldOutNoodlesTag: ({ count }) => `${count}种面条售罄`,
+    fieldHasMeatCheckbox: "启用肉类选择（猪肉 / 牛肉）",
     priceInvalidMsg: "请输入大于 0 的有效价格",
 
     paginationAria: "销售记录分页",
@@ -1704,6 +1770,11 @@ const MESSAGES = {
     toastPinFormatInvalid: "新 PIN 码必须为 4–8 位数字",
     toastPinMismatch: "两次输入的新 PIN 码不一致",
     toastPinUpdated: "员工 PIN 码已更新",
+    toastPinSyncedCloud: "PIN 码已更新并同步至云端（其他设备可立即使用新密码）",
+    toastPinUpdatedLocalOnly: "PIN 码仅在当前设备更新 — 请在云端标签页登录后再同步至其他设备",
+    toastPinSyncFail: ({ error }) => `PIN 码已本地更新，但云端同步失败：${error}`,
+    pinCloudSignedInBanner: ({ email }) => `已通过 Supabase 自动同步 PIN 码（${email}）— 修改后所有设备立即生效`,
+    pinCloudSignedOutBanner: "尚未登录员工云端账号 — 当前修改的 PIN 码仅对本机生效",
     toastPinHashCopied: "已复制 PIN 哈希代码",
     toastSettingsSaved: "设置已保存",
     toastSheetsTestOk: ({ name }) => `已成功连接到“${name}”`,
@@ -1981,6 +2052,10 @@ function tSize(id) {
 
 function tNoodle(id) {
   return NOODLE_I18N[id]?.[currentLang] || id;
+}
+
+function tMeat(id) {
+  return MEAT_I18N[id]?.[currentLang] || id;
 }
 
 function tPayMethod(method) {

@@ -28,9 +28,17 @@
 create table if not exists public.pos_settings (
   store_id text primary key default 'default',
   table_count integer not null default 8 check (table_count between 1 and 50),
+  disabled_noodles jsonb not null default '[]'::jsonb,
+  staff_pin_hash text,
   archived_summary jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
+
+alter table public.pos_settings
+  add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
+
+alter table public.pos_settings
+  add column if not exists staff_pin_hash text;
 
 -- Seed default store settings row (idempotent)
 insert into public.pos_settings (store_id, table_count, archived_summary)
@@ -50,10 +58,22 @@ create table if not exists public.pos_menu_items (
   available boolean not null default true,
   has_size boolean not null default false,
   has_noodle boolean not null default false,
+  has_meat boolean not null default false,
+  disabled_noodles jsonb not null default '[]'::jsonb,
+  size_prices jsonb,
   i18n jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
   updated_at timestamptz not null default now()
 );
+
+alter table public.pos_menu_items
+  add column if not exists has_meat boolean not null default false;
+
+alter table public.pos_menu_items
+  add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
+
+alter table public.pos_menu_items
+  add column if not exists size_prices jsonb;
 
 -- 1.3 Orders (PostgreSQL identity sequence prevents duplicate order numbers)
 create table if not exists public.pos_orders (
@@ -325,6 +345,7 @@ as $$
 declare
   v_store_id text;
   v_table_count integer;
+  v_disabled_noodles jsonb := '[]'::jsonb;
   v_raw_table text;
   v_table_num integer;
   v_table_no text;
@@ -338,9 +359,13 @@ declare
   v_raw_size text;
   v_size text;
   v_size_extra numeric(10,2);
+  v_custom_price_text text;
   v_unit_price numeric(10,2);
   v_raw_noodle text;
   v_noodle text;
+  v_raw_meat text;
+  v_meat text;
+  v_opt_text text;
   v_options jsonb;
   v_note text;
   v_clean_item jsonb;
@@ -362,14 +387,15 @@ begin
     end if;
   end if;
 
-  -- Load table_count bounds from pos_settings (fallback to default 8)
-  select table_count
-    into v_table_count
+  -- Load table_count bounds and disabled_noodles from pos_settings (fallback to default 8)
+  select table_count, coalesce(disabled_noodles, '[]'::jsonb)
+    into v_table_count, v_disabled_noodles
     from public.pos_settings
    where store_id = v_store_id;
 
   if not found or v_table_count is null then
     v_table_count := 8;
+    v_disabled_noodles := '[]'::jsonb;
   end if;
 
   -- Validate table number within 1..table_count and normalize to 2-digit text ('01'..'50')
@@ -463,12 +489,18 @@ begin
         when 'jumbo' then 30::numeric
         else 0::numeric
       end;
+
+      v_custom_price_text := btrim(coalesce(v_menu.size_prices->>v_size, v_menu.i18n->'_sizePrices'->>v_size, ''));
+      if v_custom_price_text ~ '^\d+(\.\d+)?$' and (v_custom_price_text)::numeric > 0 then
+        v_unit_price := round((v_custom_price_text)::numeric, 2);
+      else
+        v_unit_price := round((v_menu.price + v_size_extra)::numeric, 2);
+      end if;
     else
       v_size := null;
       v_size_extra := 0::numeric;
+      v_unit_price := round((v_menu.price)::numeric, 2);
     end if;
-
-    v_unit_price := round((v_menu.price + v_size_extra)::numeric, 2);
 
     -- Sanitize noodle choice (only when menu.has_noodle = true)
     if v_menu.has_noodle then
@@ -478,22 +510,47 @@ begin
       else
         v_noodle := 'sen-lek';
       end if;
+      if jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_noodle then
+        raise exception 'Noodle type "%" is currently sold out for this item', v_noodle
+          using errcode = 'P0002';
+      end if;
+      if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_noodle then
+        raise exception 'Noodle type "%" is currently sold out', v_noodle
+          using errcode = 'P0002';
+      end if;
     else
       v_noodle := null;
     end if;
 
-    -- Sanitize options array (max 20 non-empty strings, max 100 chars each)
+    -- Sanitize options array (max 20 non-empty strings, max 100 chars each), stripping internal meat:* tokens
+    v_raw_meat := lower(btrim(coalesce(v_item->>'meat', '')));
+    v_options := '[]'::jsonb;
     if jsonb_typeof(v_item->'options') = 'array' then
-      select coalesce(jsonb_agg(to_jsonb(opt_text)), '[]'::jsonb)
-        into v_options
-        from (
-          select left(btrim(elem), 100) as opt_text
-            from jsonb_array_elements_text(v_item->'options') as elem
-           where btrim(elem) <> ''
-           limit 20
-        ) as clean_opts;
+      for v_opt_text in
+        select left(btrim(elem), 100)
+          from jsonb_array_elements_text(v_item->'options') as elem
+         where btrim(elem) <> ''
+         limit 20
+      loop
+        if lower(v_opt_text) in ('meat:pork', 'meat:beef') then
+          if v_raw_meat = '' then
+            v_raw_meat := substring(lower(v_opt_text) from 6);
+          end if;
+        else
+          v_options := v_options || jsonb_build_array(to_jsonb(v_opt_text));
+        end if;
+      end loop;
+    end if;
+
+    -- Sanitize meat choice (only when menu.has_meat = true)
+    if v_menu.has_meat then
+      if v_raw_meat in ('pork', 'beef') then
+        v_meat := v_raw_meat;
+      else
+        v_meat := 'pork';
+      end if;
     else
-      v_options := '[]'::jsonb;
+      v_meat := null;
     end if;
 
     -- Sanitize customer note (max 300 chars)
@@ -509,6 +566,7 @@ begin
       'takeaway', v_takeaway,
       'size', v_size,
       'noodle', v_noodle,
+      'meat', v_meat,
       'options', v_options,
       'note', v_note
     );

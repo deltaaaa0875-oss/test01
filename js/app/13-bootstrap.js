@@ -139,18 +139,55 @@ function handleMenuFormSubmit(event) {
   const rawImage = form.get("image");
   const image = imageUrl ? null : (rawImage === "" || rawImage === null ? null : Number(rawImage));
 
+  const enabledNoodleSet = new Set(form.getAll("enabledNoodle").map(v => String(v || "").trim()));
+  const disabledNoodles = noodleOptions.filter(opt => !enabledNoodleSet.has(opt.id)).map(opt => opt.id);
+
+  let finalPrice = price;
+  let sizePrices = null;
+  if (form.has("hasSize")) {
+    sizePrices = {};
+    for (const opt of sizeOptions) {
+      const rawVal = String(form.get("sizePrice_" + opt.id) ?? "").trim();
+      const fieldEl = event.target.elements.namedItem("sizePrice_" + opt.id);
+      if (rawVal === "") {
+        sizePrices[opt.id] = roundMoney(price + opt.extra);
+      } else {
+        const num = Number(rawVal);
+        if (!Number.isFinite(num) || num <= 0) {
+          if (fieldEl?.setCustomValidity) {
+            fieldEl.setCustomValidity(t("priceInvalidMsg"));
+            fieldEl.reportValidity();
+          } else {
+            showToast(t("priceInvalidMsg"));
+          }
+          fieldEl?.focus?.();
+          return;
+        }
+        sizePrices[opt.id] = roundMoney(num);
+      }
+    }
+    finalPrice = sizePrices.regular;
+  }
+
   const changes = {
     name: canonicalName,
     category: form.get("category"),
-    price,
+    price: finalPrice,
     description: canonicalDesc,
     i18n,
     image,
     imageUrl,
     hasSize: form.has("hasSize"),
     hasNoodle: form.has("hasNoodle"),
+    hasMeat: form.has("hasMeat"),
+    disabledNoodles,
     available: form.has("available")
   };
+  if (sizePrices) {
+    changes.sizePrices = sizePrices;
+  } else if (existing) {
+    delete existing.sizePrices;
+  }
 
   if (existing) Object.assign(existing, changes);
   else state.menu.push({ id: "m-" + Date.now(), ...changes });
@@ -252,10 +289,26 @@ function handleSettingsFormSubmit(event) {
       confirmPinEl?.focus?.();
       return;
     }
-    updateStaffPin(newPin);
+    updateStaffPin(newPin, state);
     render();
     systemSettingsModal(state, "security");
-    showToast(t("toastPinUpdated"));
+    const bCfg = typeof readBackendConfig === "function" ? readBackendConfig() : { provider: "local" };
+    const isSupabase = bCfg.provider === "supabase" && typeof isBackendConfigured === "function" && isBackendConfigured(bCfg);
+    const isRest = bCfg.provider === "rest" && typeof isBackendConfigured === "function" && isBackendConfigured(bCfg);
+    if (isSupabase && typeof isStaffBackendSignedIn === "function" && !isStaffBackendSignedIn()) {
+      showToast(t("toastPinUpdatedLocalOnly"));
+    } else if ((isSupabase || isRest) && typeof flushBackendWriteQueue === "function") {
+      showToast(t("toastPinUpdated"));
+      flushBackendWriteQueue({ silent: true }).then(res => {
+        if (res?.ok && res.remaining === 0) {
+          showToast(t("toastPinSyncedCloud"));
+        } else if (res?.error) {
+          showToast(t("toastPinSyncFail", { error: res.error }));
+        }
+      }).catch(() => {});
+    } else {
+      showToast(t("toastPinUpdated"));
+    }
     return;
   }
 
@@ -462,11 +515,17 @@ function handleInput(event) {
   } else if (id === "staff-menu-search") {
     ui.staffMenuQuery = value;
     const grid = document.querySelector("#staff-food-grid");
-    if (grid) grid.innerHTML = staffMenuGrid(readState());
+    if (grid) {
+      grid.innerHTML = staffMenuGrid(readState());
+      if (typeof syncLoadedPhotos === "function") syncLoadedPhotos(grid);
+    }
   } else if (id === "menu-search") {
     ui.menuQuery = value;
     const results = document.querySelector("#menu-results");
-    if (results) results.innerHTML = menuResults(readState());
+    if (results) {
+      results.innerHTML = menuResults(readState());
+      if (typeof syncLoadedPhotos === "function") syncLoadedPhotos(results);
+    }
   } else if (id === "sales-search") {
     ui.salesQuery = value;
     ui.salesPage = 1;
@@ -475,7 +534,10 @@ function handleInput(event) {
   } else if (id === "customer-search") {
     ui.customerQuery = value;
     const grid = document.querySelector("#customer-food-grid");
-    if (grid) grid.innerHTML = customerMenuGrid(readState());
+    if (grid) {
+      grid.innerHTML = customerMenuGrid(readState());
+      if (typeof syncLoadedPhotos === "function") syncLoadedPhotos(grid);
+    }
   } else if (id === "voice-rate-input") {
     const out = document.querySelector("#voice-rate-value");
     if (out) out.textContent = `${Number(value).toFixed(2)}x`;
@@ -489,6 +551,35 @@ function handleInput(event) {
   if ((name === "name" || name === "price") && event.target.closest?.("#menu-form")) {
     event.target.setCustomValidity?.("");
     if (typeof validateFormField === "function") validateFormField(event.target);
+    if (name === "price") {
+      const menuForm = event.target.closest("#menu-form");
+      const baseNum = Number(value);
+      const regInput = menuForm.elements.namedItem("sizePrice_regular");
+      if (regInput) regInput.value = value;
+      if (Number.isFinite(baseNum) && baseNum > 0) {
+        for (const opt of sizeOptions) {
+          if (opt.id === "regular") continue;
+          const inp = menuForm.elements.namedItem("sizePrice_" + opt.id);
+          if (inp && !inp.dataset.touched) {
+            inp.value = String(roundMoney(baseNum + opt.extra));
+          }
+        }
+      }
+    }
+  }
+  if (name === "sizePrice_regular" && event.target.closest?.("#menu-form")) {
+    event.target.setCustomValidity?.("");
+    const menuForm = event.target.closest("#menu-form");
+    const mainPrice = menuForm.elements.namedItem("price");
+    if (mainPrice) {
+      mainPrice.value = value;
+      mainPrice.setCustomValidity?.("");
+      if (typeof validateFormField === "function") validateFormField(mainPrice);
+    }
+  }
+  if ((name === "sizePrice_special" || name === "sizePrice_jumbo") && event.target.closest?.("#menu-form")) {
+    event.target.dataset.touched = "1";
+    event.target.setCustomValidity?.("");
   }
   const pinForm = event.target.closest?.("#settings-pin-form");
   if (pinForm) {
@@ -672,6 +763,44 @@ async function handleChange(event) {
     resetUploadPreviewUI();
     return;
   }
+  if (target.name === "hasSize" && target.closest?.("#menu-form")) {
+    const sub = dialog.querySelector("#menu-size-sub");
+    if (sub) sub.hidden = !target.checked;
+    if (target.checked) {
+      const menuForm = target.closest("#menu-form");
+      const regInput = menuForm?.elements?.namedItem("sizePrice_regular");
+      const mainNum = Number(menuForm?.elements?.namedItem("price")?.value);
+      if (regInput && !regInput.value && Number.isFinite(mainNum) && mainNum > 0) {
+        for (const opt of sizeOptions) {
+          const inp = menuForm.elements.namedItem("sizePrice_" + opt.id);
+          if (inp) inp.value = String(roundMoney(mainNum + opt.extra));
+        }
+      }
+    }
+    return;
+  }
+  if (target.name === "hasNoodle" && target.closest?.("#menu-form")) {
+    const sub = dialog.querySelector("#menu-noodle-sub");
+    if (sub) sub.hidden = !target.checked;
+    return;
+  }
+  if (target.name === "enabledNoodle" && target.closest?.("#menu-form")) {
+    const chip = target.closest(".noodle-sub-chip");
+    if (chip) {
+      chip.classList.toggle("is-available", target.checked);
+      chip.classList.toggle("is-unavailable", !target.checked);
+      const label = chip.querySelector(".noodle-stock-label");
+      if (label) label.textContent = target.checked ? t("noodleAvailOn") : t("noodleAvailOff");
+    }
+    const menuForm = target.closest("#menu-form");
+    const countEl = dialog.querySelector("#menu-noodle-sub-count");
+    if (menuForm && countEl) {
+      const avail = menuForm.querySelectorAll('input[name="enabledNoodle"]:checked').length;
+      countEl.textContent = t("noodleAvailCount", { available: avail, total: noodleOptions.length });
+      countEl.classList.toggle("is-empty", avail === 0);
+    }
+    return;
+  }
   if (target.id === "backend-provider-select") {
     const cloudForm = target.closest?.("#settings-cloud-form");
     if (cloudForm) {
@@ -732,10 +861,34 @@ async function handleChange(event) {
   }
 }
 
+function handleImageLoad(event) {
+  const img = event.target;
+  if (img && img.tagName === "IMG") {
+    const wrap = img.closest?.(".photo-custom");
+    if (wrap) {
+      wrap.classList.remove("is-loading", "is-broken");
+      wrap.classList.add("is-loaded");
+    }
+  }
+}
+
 function handleImageError(event) {
   const img = event.target;
   if (img && img.tagName === "IMG" && img.closest?.(".photo-custom")) {
-    img.closest(".photo-custom").classList.add("is-broken");
+    const wrap = img.closest(".photo-custom");
+    const currentSrc = img.currentSrc || img.src || "";
+    const fallbackUrl = typeof stripCloudinaryTransform === "function"
+      ? stripCloudinaryTransform(currentSrc)
+      : "";
+    if (fallbackUrl && fallbackUrl !== currentSrc && img.dataset?.cloudinaryFallbackTried !== "1") {
+      if (img.dataset) img.dataset.cloudinaryFallbackTried = "1";
+      wrap.classList.remove("is-broken", "is-loaded");
+      wrap.classList.add("is-loading");
+      img.src = fallbackUrl;
+      return;
+    }
+    wrap.classList.remove("is-loading", "is-loaded");
+    wrap.classList.add("is-broken");
   }
 }
 
@@ -752,15 +905,20 @@ function handleExternalStateSync(nextState) {
   if (dialog.querySelector("#payment-modal-body")) {
     dialog.close();
     showToast(t("toastStorageTableUpdated"));
+  } else if (dialog.querySelector(".item-modal-body") && ui.draftItem) {
+    preserveDialogScroll(() => itemModal(state));
   } else if (dialog.querySelector(".cart-list") || dialog.querySelector('[data-action="submit-order"]')) {
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
-      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, noodle, options, note
+      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, noodle, meat, options, note
       }));
       persistCart();
       cartModal(state);
       showToast(t("toastStorageCartUnavailable"));
+    } else if (chosen.some(line => line.noodleUnavailable)) {
+      cartModal(state);
+      showToast(t("toastNoodleUnavailableInCart"));
     }
   } else if (customerTable && dialog.querySelector(".customer-order-list")) {
     myOrders(state);
@@ -779,6 +937,7 @@ document.addEventListener("submit", handleFormSubmit);
 document.addEventListener("keydown", handleKeydown);
 document.addEventListener("input", handleInput);
 document.addEventListener("change", handleChange);
+document.addEventListener("load", handleImageLoad, true);
 document.addEventListener("error", handleImageError, true);
 DataStore.subscribe(handleExternalStateSync);
 if (typeof DataStore.subscribeSyncStatus === "function") {

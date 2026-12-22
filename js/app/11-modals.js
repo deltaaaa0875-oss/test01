@@ -7,6 +7,7 @@ function modal(title, content, compact = false) {
   dialog.className = compact ? "dialog-compact" : "";
   dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${title}</h2><button class="icon-button" data-action="close" aria-label="${escapeHtml(t("close"))}">${icon("close")}</button></div>${content}`;
   if (!dialog.open) dialog.showModal();
+  if (typeof syncLoadedPhotos === "function") syncLoadedPhotos(dialog);
 }
 
 function preserveDialogScroll(fn) {
@@ -124,6 +125,48 @@ function editModal(item) {
     </div>`)
     .join("");
 
+  const showSizeFlag = item ? supportsSize(item) : true;
+  const hasCustomSizePrices = Boolean(item && normalizeSizePrices(item.sizePrices, item.price));
+  const resolvedSizePrices = item ? getItemSizePrices(item) : { regular: "", special: "", jumbo: "" };
+  const sizeSubHtml = `<div class="size-sub-options" id="menu-size-sub" ${showSizeFlag ? "" : "hidden"}>
+    <div class="noodle-sub-head">
+      <span>${t("fieldSizePricesSubLabel")}</span>
+    </div>
+    <div class="size-sub-grid">
+      ${sizeOptions.map(opt => {
+        const val = resolvedSizePrices[opt.id];
+        const touchedAttr = hasCustomSizePrices && opt.id !== "regular" ? 'data-touched="1"' : "";
+        return `<label class="size-sub-field">
+          <span>${tSize(opt.id)}</span>
+          <input name="sizePrice_${opt.id}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${val === "" ? "" : val}" placeholder="${opt.extra ? "+" + opt.extra : "0"}" ${touchedAttr}>
+        </label>`;
+      }).join("")}
+    </div>
+  </div>`;
+
+  const showNoodleFlag = Boolean(item && supportsNoodle(item));
+  const disabledNoodleSet = new Set(getItemDisabledNoodles(item));
+  const availNoodleCount = noodleOptions.length - disabledNoodleSet.size;
+  const noodleSubHtml = `<div class="noodle-sub-options" id="menu-noodle-sub" ${showNoodleFlag ? "" : "hidden"}>
+    <div class="noodle-sub-head">
+      <span>${t("fieldNoodleAvailSubLabel")}</span>
+      <small id="menu-noodle-sub-count" class="noodle-stock-count ${availNoodleCount === 0 ? "is-empty" : ""}">${t("noodleAvailCount", { available: availNoodleCount, total: noodleOptions.length })}</small>
+    </div>
+    <div class="noodle-sub-grid">
+      ${noodleOptions.map(opt => {
+        const isAvail = !disabledNoodleSet.has(opt.id);
+        return `<label class="noodle-sub-chip ${isAvail ? "is-available" : "is-unavailable"}">
+          <input type="checkbox" name="enabledNoodle" value="${opt.id}" ${isAvail ? "checked" : ""}>
+          <span class="noodle-stock-name">${tNoodle(opt.id)}</span>
+          <span class="noodle-stock-state">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
+          </span>
+        </label>`;
+      }).join("")}
+    </div>
+  </div>`;
+
   modal(item ? t("editMenuModalTitle") : t("addMenuModalTitle"), `<form id="menu-form" data-id="${item?.id || ""}" class="form" novalidate>
     <label class="field">${t("fieldDishName")}<input name="name" required maxlength="80" value="${escapeHtml(currentNameVal)}" placeholder="${escapeHtml(t("fieldDishNamePlaceholder"))}"></label>
     <div class="form-grid">
@@ -158,8 +201,11 @@ function editModal(item) {
     </fieldset>
     <fieldset class="field option-flags-box">
       <legend>${t("fieldMenuOptionsLegend")}</legend>
-      <label class="toggle-field"><span>${t("fieldHasSizeCheckbox")}</span><input name="hasSize" type="checkbox" ${item ? (supportsSize(item) ? "checked" : "") : "checked"}><span class="toggle-track" aria-hidden="true"></span></label>
-      <label class="toggle-field"><span>${t("fieldHasNoodleCheckbox")}</span><input name="hasNoodle" type="checkbox" ${item && supportsNoodle(item) ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+      <label class="toggle-field"><span>${t("fieldHasSizeCheckbox")}</span><input name="hasSize" type="checkbox" ${showSizeFlag ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+      ${sizeSubHtml}
+      <label class="toggle-field"><span>${t("fieldHasNoodleCheckbox")}</span><input name="hasNoodle" type="checkbox" ${showNoodleFlag ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+      ${noodleSubHtml}
+      <label class="toggle-field"><span>${t("fieldHasMeatCheckbox")}</span><input name="hasMeat" type="checkbox" ${item ? (supportsMeat(item) ? "checked" : "") : "checked"}><span class="toggle-track" aria-hidden="true"></span></label>
     </fieldset>
     <label class="toggle-field"><span>${t("fieldAvailableCheckbox")}</span><input name="available" type="checkbox" ${item?.available === false ? "" : "checked"}><span class="toggle-track" aria-hidden="true"></span></label>
     <div class="modal-actions modal-actions-split">
@@ -204,6 +250,14 @@ function itemModal(state) {
 
   const showSize = supportsSize(item);
   const showNoodle = supportsNoodle(item);
+  const showMeat = supportsMeat(item);
+  if (showNoodle && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
+    draft.noodle = getDefaultNoodleForItem(item);
+  }
+  if (showMeat && (!draft.meat || !meatMap[draft.meat])) {
+    draft.meat = "pork";
+  }
+  const allNoodlesSoldOut = showNoodle && getAvailableNoodlesForItem(item).length === 0;
   const unitPrice = lineUnitPrice(item, showSize ? draft.size : null);
   const totalPrice = roundMoney(unitPrice * draft.qty);
 
@@ -228,17 +282,34 @@ function itemModal(state) {
       ${showNoodle ? `<div class="opt-section">
         <div class="opt-section-head"><strong>${t("chooseNoodleTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
         <div class="option-chips" role="radiogroup" aria-label="${escapeHtml(t("chooseNoodleTitle"))}">
-          ${noodleOptions.map(opt => `<button type="button" class="opt-chip opt-noodle ${draft.noodle === opt.id ? "is-selected" : ""}" data-action="draft-noodle" data-value="${opt.id}" role="radio" aria-checked="${draft.noodle === opt.id}">${tNoodle(opt.id)}</button>`).join("")}
+          ${noodleOptions.map(opt => {
+            const avail = isNoodleAvailableForItem(item, opt.id);
+            const selected = avail && draft.noodle === opt.id;
+            return avail
+              ? `<button type="button" class="opt-chip opt-noodle ${selected ? "is-selected" : ""}" data-action="draft-noodle" data-value="${opt.id}" role="radio" aria-checked="${selected}">${tNoodle(opt.id)}</button>`
+              : `<button type="button" class="opt-chip opt-noodle is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false"><span>${tNoodle(opt.id)}</span><em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em></button>`;
+          }).join("")}
+        </div>
+        ${allNoodlesSoldOut ? `<div class="opt-soldout-alert" role="alert">${icon("alert")}<span>${t("allNoodlesSoldOutWarn")}</span></div>` : ""}
+      </div>` : ""}
+
+      ${showMeat ? `<div class="opt-section">
+        <div class="opt-section-head"><strong>${t("chooseMeatTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
+        <div class="option-chips" role="radiogroup" aria-label="${escapeHtml(t("chooseMeatTitle"))}">
+          ${meatOptions.map(opt => `<button type="button" class="opt-chip opt-meat ${opt.id === "beef" ? "is-beef" : "is-pork"} ${draft.meat === opt.id ? "is-selected" : ""}" data-action="draft-meat" data-value="${opt.id}" role="radio" aria-checked="${draft.meat === opt.id}">${tMeat(opt.id)}</button>`).join("")}
         </div>
       </div>` : ""}
 
       ${showSize ? `<div class="opt-section">
         <div class="opt-section-head"><strong>${t("chooseSizeTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
         <div class="size-grid" role="radiogroup" aria-label="${escapeHtml(t("chooseSizeAria"))}">
-          ${sizeOptions.map(opt => `<button type="button" class="size-card ${draft.size === opt.id ? "is-selected" : ""}" data-action="draft-size" data-value="${opt.id}" role="radio" aria-checked="${draft.size === opt.id}">
-            <strong>${tSize(opt.id)}</strong>
-            <span>${opt.extra ? "+" + money(opt.extra) : t("basePriceLabel")}</span>
-          </button>`).join("")}
+          ${sizeOptions.map(opt => {
+            const sPrice = lineUnitPrice(item, opt.id);
+            return `<button type="button" class="size-card ${draft.size === opt.id ? "is-selected" : ""}" data-action="draft-size" data-value="${opt.id}" role="radio" aria-checked="${draft.size === opt.id}">
+              <strong>${tSize(opt.id)}</strong>
+              <span>${money(sPrice)}</span>
+            </button>`;
+          }).join("")}
         </div>
       </div>` : ""}
 
@@ -250,7 +321,7 @@ function itemModal(state) {
         <strong>${draft.qty}</strong>
         <button type="button" data-action="draft-plus" aria-label="${escapeHtml(t("increaseQtyAria"))}">${icon("plus")}</button>
       </div>
-      <button type="button" class="button primary item-add-btn" data-action="draft-confirm">
+      <button type="button" class="button primary item-add-btn" data-action="draft-confirm" ${allNoodlesSoldOut ? "disabled" : ""}>
         <span>${draft.lineId ? t("updateCartBtn") : t("addToCartBtn")}</span>
         <strong>${money(totalPrice)}</strong>
       </button>
@@ -388,8 +459,17 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
   } else if (activeTab === "security") {
     const isDefault = isUsingDefaultPin();
     const isRemembered = typeof isStaffPinRemembered === "function" && isStaffPinRemembered();
+    const bCfg = typeof readBackendConfig === "function" ? readBackendConfig() : { provider: "local" };
+    const isSupabase = bCfg.provider === "supabase" && typeof isBackendConfigured === "function" && isBackendConfigured(bCfg);
+    const authEmail = String((typeof DataStore?.getSyncStatus === "function" ? DataStore.getSyncStatus().authEmail : "") || "").trim();
+    const pinCloudBanner = isSupabase
+      ? (authEmail
+          ? `<div class="settings-alert is-ok">${icon("cloud")}<span>${t("pinCloudSignedInBanner", { email: escapeHtml(authEmail) })}</span></div>`
+          : `<div class="settings-alert is-info has-action"><div class="settings-alert-body">${icon("cloud")}<span>${t("pinCloudSignedOutBanner")}</span></div><button type="button" class="button secondary" data-action="settings-tab" data-value="cloud">${icon("lock")} ${t("staffCloudConfigOpenCloudBtn")}</button></div>`)
+      : "";
     pane = `<form id="settings-pin-form" class="form settings-pane" novalidate>
       ${isDefault ? `<div class="settings-alert is-warn">${icon("alert")}<span>${t("settingsDefaultPinWarn")}</span></div>` : ""}
+      ${pinCloudBanner}
       <label class="field">${t("settingsCurrentPinLabel")}
         <input type="password" name="currentPin" inputmode="numeric" pattern="\\d{4,8}" minlength="4" maxlength="8" autocomplete="current-password" required placeholder="••••">
       </label>

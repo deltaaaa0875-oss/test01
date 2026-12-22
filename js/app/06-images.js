@@ -16,6 +16,18 @@ function toOptimizedCloudinaryUrl(secureUrl) {
   return `${trimmed.slice(0, idx + marker.length)}f_auto,q_auto,c_fill,g_auto,w_720,h_480/${rest}`;
 }
 
+function stripCloudinaryTransform(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  const marker = "/image/upload/";
+  const idx = trimmed.indexOf(marker);
+  if (idx === -1 || !/^https:\/\/res\.cloudinary\.com\//i.test(trimmed)) return "";
+  const rest = trimmed.slice(idx + marker.length);
+  const stripped = rest.replace(/^[^/]*_(?:auto|fill|fit|scale|limit|pad|crop|thumb|lfill)[^/]*\//, "");
+  if (!stripped || stripped === rest) return "";
+  return `${trimmed.slice(0, idx + marker.length)}${stripped}`;
+}
+
 function formatImageUrlLabel(url) {
   if (!isValidImageUrl(url)) return "";
   try {
@@ -41,7 +53,8 @@ function resolveItemPhoto(item, state) {
 function photo(item, cls = "", state = null) {
   const resolved = resolveItemPhoto(item, state);
   if (resolved.url) {
-    return `<div class="food-photo photo-custom is-loading ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
+    const loadMode = /\b(item-modal-photo|cart-thumb)\b/.test(cls) ? "eager" : "lazy";
+    return `<div class="food-photo photo-custom is-loading ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="${loadMode}" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
   }
   if (Number.isInteger(resolved.sprite)) {
     return `<div class="food-photo photo-${resolved.sprite} ${cls}" aria-hidden="true"></div>`;

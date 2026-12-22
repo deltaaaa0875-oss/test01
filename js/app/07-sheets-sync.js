@@ -24,7 +24,7 @@ const ORDERS_HEADERS = [
 const ITEMS_HEADERS = [
   "วัน-เวลา (Asia/Bangkok)", "เลขบิล", "โต๊ะ", "รหัสเมนู", "ชื่อเมนู",
   "ขนาด", "เส้น", "ประเภทเสิร์ฟ", "จำนวน", "ราคาต่อหน่วย (บาท)",
-  "ยอดรวมรายการ (บาท)", "หมายเหตุ", "สถานะรายการ", "SyncKey"
+  "ยอดรวมรายการ (บาท)", "หมายเหตุ", "สถานะรายการ", "SyncKey", "เนื้อสัตว์"
 ];
 
 function safeCell(val) {
@@ -102,7 +102,7 @@ function doPost(e) {
           safeCell(bill.dateTimeBkk || ""), safeCell(bill.orderNo || ""), safeCell(String(bill.table || "")),
           safeCell(item.itemId || ""), safeCell(item.name || ""), safeCell(item.size || ""), safeCell(item.noodle || ""),
           safeCell(item.servingType || ""), Number(item.qty) || 0, Number(item.unitPrice) || 0,
-          Number(item.lineTotal) || 0, safeCell(item.note || ""), safeCell(item.status || ""), key
+          Number(item.lineTotal) || 0, safeCell(item.note || ""), safeCell(item.status || ""), key, safeCell(item.meat || "")
         ]);
       }
     }
@@ -216,6 +216,7 @@ function buildSheetOrderPayload(order) {
     name: sanitizeSpreadsheetText(item.name || ""),
     size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : "",
     noodle: item.noodle && noodleMap[item.noodle] ? noodleMap[item.noodle].label : "",
+    meat: item.meat && meatMap[item.meat] ? meatMap[item.meat].label : "",
     servingType: item.takeaway ? "กลับบ้าน" : "ทานที่ร้าน",
     qty: Number(item.qty) || 0,
     unitPrice: roundMoney(item.price),

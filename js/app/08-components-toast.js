@@ -17,7 +17,13 @@ function renderItemBadges(item, large = false) {
   const cls = large ? "opt-badge is-large" : "opt-badge";
   const parts = [];
   if (item.noodle && noodleMap[item.noodle]) {
-    parts.push(`<span class="${cls} opt-noodle">${tNoodle(item.noodle)}</span>`);
+    const soldOutSuffix = item.noodleUnavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
+    const noodleCls = item.noodleUnavailable ? "opt-noodle is-unavailable" : "opt-noodle";
+    parts.push(`<span class="${cls} ${noodleCls}">${tNoodle(item.noodle)}${soldOutSuffix}</span>`);
+  }
+  if (item.meat && meatMap[item.meat]) {
+    const meatTone = item.meat === "beef" ? "opt-meat is-beef" : "opt-meat is-pork";
+    parts.push(`<span class="${cls} ${meatTone}">${tMeat(item.meat)}</span>`);
   }
   if (item.size && sizeMap[item.size]) {
     const tone = item.size === "regular" ? "opt-size" : "opt-special";
@@ -88,6 +94,7 @@ function renderCartEntry(line, { qtyPrefix, editAction }) {
           ${quantityControl(line, line.qty, qtyPrefix, line.lineId)}
         </div>
         <div class="inline-badges">${renderServingBadge(Boolean(line.takeaway))}${renderItemBadges(line)}</div>
+        ${line.noodleUnavailable ? `<small class="cart-noodle-warn">${icon("alert")} ${t("cartNoodleSoldOutHint")}</small>` : ""}
         ${line.note ? `<small class="order-note">${t("notePrefix")} ${escapeHtml(itemNoteText(line.note))}</small>` : ""}
         <div class="cart-entry-actions">
           <button type="button" class="split-note-btn" data-action="${editAction}" data-value="${line.lineId}">${icon("edit")} ${t("editOptionsBtn")}</button>
