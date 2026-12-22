@@ -30,7 +30,7 @@ const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
 const STORAGE_WARN_RATIO = 0.75;
 const PIN_SALT = "krua-na-soi-pin-v1:";
 // SHA-256 of PIN_SALT + custom staff PIN. Change the PIN in Settings, then paste the new hash here before deploying.
-const STAFF_DEFAULT_PIN_HASH = "b987715fbfe726758ed025a313682ef91ede8617dc47ae3c1341c93ccac01468";
+const STAFF_DEFAULT_PIN_HASH = "320a9a5da88aaa3662d7bb02de0a55c1a7956446fc42d422e80e39c2f28a8960";
 const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 30 * 1000;
 

@@ -7,7 +7,7 @@ window.POS_SITE_CONFIG = {
   version: 1,
   productionMode: false,
   tableCount: 8,
-  staffPinHash: "b987715fbfe726758ed025a313682ef91ede8617dc47ae3c1341c93ccac01468",
+  staffPinHash: "320a9a5da88aaa3662d7bb02de0a55c1a7956446fc42d422e80e39c2f28a8960",
   cloudinary: {
     cloudName: "",
     uploadPreset: "",
