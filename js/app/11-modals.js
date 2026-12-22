@@ -98,6 +98,65 @@ function confirmRemoveItemModal(order, itemIdx) {
   </div>`, true);
 }
 
+function renderSizeSubCard({ id, label, price, isAvail, custom, touched = false }) {
+  const safeId = escapeHtml(id);
+  const safeLabel = escapeHtml(label);
+  const hiddenInputs = custom
+    ? `<input type="hidden" name="customSizeId" value="${safeId}"><input type="hidden" name="customSizeLabel_${safeId}" value="${safeLabel}">`
+    : "";
+  const removeBtn = `<button type="button" class="custom-opt-remove" data-action="remove-size-opt" data-value="${safeId}" aria-label="${escapeHtml(t("removeCustomOptAria", { name: label }))}">${icon("close")}</button>`;
+  return `<div class="size-sub-card ${isAvail ? "is-available" : "is-unavailable"}${custom ? " is-custom-opt" : ""}" data-size-id="${safeId}">
+    ${hiddenInputs}
+    <div class="size-sub-card-top">
+      <label class="size-sub-toggle">
+        <input type="checkbox" name="enabledSize" value="${safeId}" ${isAvail ? "checked" : ""}>
+        <span class="noodle-stock-name">${safeLabel}</span>
+        <span class="noodle-stock-state">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
+        </span>
+      </label>
+      ${removeBtn}
+    </div>
+    <div class="size-sub-price">
+      <input name="sizePrice_${safeId}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${price === "" ? "" : price}" aria-label="${safeLabel}" ${touched ? 'data-touched="1"' : ""}>
+    </div>
+  </div>`;
+}
+
+function renderNoodleSubItem({ id, label, isAvail, custom }) {
+  const safeId = escapeHtml(id);
+  const safeLabel = escapeHtml(label);
+  const hiddenInputs = custom
+    ? `<input type="hidden" name="customNoodleId" value="${safeId}"><input type="hidden" name="customNoodleLabel_${safeId}" value="${safeLabel}">`
+    : "";
+  const removeBtn = `<button type="button" class="custom-opt-remove" data-action="remove-noodle-opt" data-value="${safeId}" aria-label="${escapeHtml(t("removeCustomOptAria", { name: label }))}">${icon("close")}</button>`;
+  return `<div class="noodle-sub-item${custom ? " is-custom-opt" : ""}" data-noodle-id="${safeId}">
+    ${hiddenInputs}
+    <label class="noodle-sub-chip ${isAvail ? "is-available" : "is-unavailable"}">
+      <input type="checkbox" name="enabledNoodle" value="${safeId}" ${isAvail ? "checked" : ""}>
+      <span class="noodle-stock-name">${safeLabel}</span>
+      <span class="noodle-stock-state">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
+      </span>
+    </label>
+    ${removeBtn}
+  </div>`;
+}
+
+function renderRestorePills(type, hiddenIds) {
+  const list = type === "size" ? normalizeHiddenSizes(hiddenIds) : normalizeHiddenNoodles(hiddenIds);
+  if (!list.length) return "";
+  const inputName = type === "size" ? "hiddenSize" : "hiddenNoodle";
+  const action = type === "size" ? "restore-size-opt" : "restore-noodle-opt";
+  return `<span class="restore-opts-label">${t("restoreHiddenOptsLabel")}</span>${list.map(id => {
+    const safeId = escapeHtml(id);
+    const label = escapeHtml(type === "size" ? tSize(id) : tNoodle(id));
+    return `<input type="hidden" name="${inputName}" value="${safeId}"><button type="button" class="restore-opt-pill" data-action="${action}" data-value="${safeId}">${icon("plus")}<span>${label}</span></button>`;
+  }).join("")}`;
+}
+
 function editModal(item) {
   ui.uploadInProgress = false;
   const currentImageUrl = isValidImageUrl(item?.imageUrl) ? item.imageUrl.trim() : "";
@@ -127,56 +186,59 @@ function editModal(item) {
 
   const showSizeFlag = item ? supportsSize(item) : true;
   const hasCustomSizePrices = Boolean(item && normalizeSizePrices(item.sizePrices, item.price));
-  const resolvedSizePrices = item ? getItemSizePrices(item) : { regular: "", special: "", jumbo: "" };
+  const hiddenSizes = item ? getItemHiddenSizes(item) : [];
+  const allSizeOpts = item
+    ? getItemSizeOptions(item)
+    : sizeOptions.map(opt => ({ id: opt.id, label: opt.label, extra: opt.extra, price: "", custom: false }));
   const disabledSizeSet = new Set(getItemDisabledSizes(item));
-  const availSizeCount = sizeOptions.length - disabledSizeSet.size;
+  const availSizeCount = allSizeOpts.filter(opt => !disabledSizeSet.has(opt.id)).length;
   const sizeSubHtml = `<div class="size-sub-options" id="menu-size-sub" ${showSizeFlag ? "" : "hidden"}>
     <div class="noodle-sub-head">
       <span>${t("fieldSizePricesSubLabel")}</span>
-      <small id="menu-size-sub-count" class="noodle-stock-count ${availSizeCount === 0 ? "is-empty" : ""}">${t("sizeAvailCount", { available: availSizeCount, total: sizeOptions.length })}</small>
+      <small id="menu-size-sub-count" class="noodle-stock-count ${availSizeCount === 0 ? "is-empty" : ""}">${t("sizeAvailCount", { available: availSizeCount, total: allSizeOpts.length })}</small>
     </div>
-    <div class="size-sub-grid">
-      ${sizeOptions.map(opt => {
-        const val = resolvedSizePrices[opt.id];
-        const isAvail = !disabledSizeSet.has(opt.id);
-        const touchedAttr = hasCustomSizePrices && opt.id !== "regular" ? 'data-touched="1"' : "";
-        return `<div class="size-sub-card ${isAvail ? "is-available" : "is-unavailable"}">
-          <label class="size-sub-toggle">
-            <input type="checkbox" name="enabledSize" value="${opt.id}" ${isAvail ? "checked" : ""}>
-            <span class="noodle-stock-name">${tSize(opt.id)}</span>
-            <span class="noodle-stock-state">
-              <span class="switch-track" aria-hidden="true"></span>
-              <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
-            </span>
-          </label>
-          <div class="size-sub-price">
-            <input name="sizePrice_${opt.id}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${val === "" ? "" : val}" placeholder="${opt.extra ? "+" + opt.extra : "0"}" aria-label="${escapeHtml(tSize(opt.id))}" ${touchedAttr}>
-          </div>
-        </div>`;
-      }).join("")}
+    <div class="size-sub-grid" id="menu-size-sub-grid">
+      ${allSizeOpts.map(opt => renderSizeSubCard({
+        id: opt.id,
+        label: opt.custom ? opt.label : tSize(opt.id),
+        price: opt.price,
+        isAvail: !disabledSizeSet.has(opt.id),
+        custom: opt.custom,
+        touched: opt.custom || (hasCustomSizePrices && opt.id !== "regular")
+      })).join("")}
+    </div>
+    <div class="restore-opts-bar" id="menu-size-restore" ${hiddenSizes.length ? "" : "hidden"}>${hiddenSizes.length ? renderRestorePills("size", hiddenSizes) : ""}</div>
+    <div class="custom-opt-add-row custom-size-add-row">
+      <input type="text" id="new-custom-size-label" maxlength="40" placeholder="${escapeHtml(t("customSizeNamePlaceholder"))}" aria-label="${escapeHtml(t("customSizeNamePlaceholder"))}">
+      <input type="number" id="new-custom-size-price" inputmode="decimal" min="1" max="99999" step="0.01" placeholder="${escapeHtml(t("customSizePricePlaceholder"))}" aria-label="${escapeHtml(t("customSizePricePlaceholder"))}">
+      <button type="button" class="button secondary custom-opt-add-btn" data-action="add-custom-size">${icon("plus")}<span>${t("addCustomSizeBtn")}</span></button>
     </div>
   </div>`;
 
   const showNoodleFlag = Boolean(item && supportsNoodle(item));
+  const hiddenNoodles = item ? getItemHiddenNoodles(item) : [];
+  const allNoodleOpts = item
+    ? getItemNoodleOptions(item)
+    : noodleOptions.map(opt => ({ id: opt.id, label: opt.label, custom: false }));
   const disabledNoodleSet = new Set(getItemDisabledNoodles(item));
-  const availNoodleCount = noodleOptions.length - disabledNoodleSet.size;
+  const availNoodleCount = allNoodleOpts.filter(opt => !disabledNoodleSet.has(opt.id)).length;
   const noodleSubHtml = `<div class="noodle-sub-options" id="menu-noodle-sub" ${showNoodleFlag ? "" : "hidden"}>
     <div class="noodle-sub-head">
       <span>${t("fieldNoodleAvailSubLabel")}</span>
-      <small id="menu-noodle-sub-count" class="noodle-stock-count ${availNoodleCount === 0 ? "is-empty" : ""}">${t("noodleAvailCount", { available: availNoodleCount, total: noodleOptions.length })}</small>
+      <small id="menu-noodle-sub-count" class="noodle-stock-count ${availNoodleCount === 0 ? "is-empty" : ""}">${t("noodleAvailCount", { available: availNoodleCount, total: allNoodleOpts.length })}</small>
     </div>
-    <div class="noodle-sub-grid">
-      ${noodleOptions.map(opt => {
-        const isAvail = !disabledNoodleSet.has(opt.id);
-        return `<label class="noodle-sub-chip ${isAvail ? "is-available" : "is-unavailable"}">
-          <input type="checkbox" name="enabledNoodle" value="${opt.id}" ${isAvail ? "checked" : ""}>
-          <span class="noodle-stock-name">${tNoodle(opt.id)}</span>
-          <span class="noodle-stock-state">
-            <span class="switch-track" aria-hidden="true"></span>
-            <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
-          </span>
-        </label>`;
-      }).join("")}
+    <div class="noodle-sub-grid" id="menu-noodle-sub-grid">
+      ${allNoodleOpts.map(opt => renderNoodleSubItem({
+        id: opt.id,
+        label: opt.custom ? opt.label : tNoodle(opt.id),
+        isAvail: !disabledNoodleSet.has(opt.id),
+        custom: opt.custom
+      })).join("")}
+    </div>
+    <div class="restore-opts-bar" id="menu-noodle-restore" ${hiddenNoodles.length ? "" : "hidden"}>${hiddenNoodles.length ? renderRestorePills("noodle", hiddenNoodles) : ""}</div>
+    <div class="custom-opt-add-row">
+      <input type="text" id="new-custom-noodle-label" maxlength="40" placeholder="${escapeHtml(t("customNoodleNamePlaceholder"))}" aria-label="${escapeHtml(t("customNoodleNamePlaceholder"))}">
+      <button type="button" class="button secondary custom-opt-add-btn" data-action="add-custom-noodle">${icon("plus")}<span>${t("addCustomNoodleBtn")}</span></button>
     </div>
   </div>`;
 
@@ -261,8 +323,8 @@ function itemModal(state) {
     return;
   }
 
-  const showSize = supportsSize(item);
-  const showNoodle = supportsNoodle(item);
+  const showSize = supportsSize(item) && getItemSizeOptions(item).length > 0;
+  const showNoodle = supportsNoodle(item) && getItemNoodleOptions(item).length > 0;
   const showMeat = supportsMeat(item);
   if (showNoodle && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
     draft.noodle = getDefaultNoodleForItem(item);
@@ -302,12 +364,13 @@ function itemModal(state) {
       ${showNoodle ? `<div class="opt-section">
         <div class="opt-section-head"><strong>${t("chooseNoodleTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
         <div class="option-chips" role="radiogroup" aria-label="${escapeHtml(t("chooseNoodleTitle"))}">
-          ${noodleOptions.map(opt => {
+          ${getItemNoodleOptions(item).map(opt => {
             const avail = isNoodleAvailableForItem(item, opt.id);
             const selected = avail && draft.noodle === opt.id;
+            const labelText = escapeHtml(resolveNoodleLabel(item, opt));
             return avail
-              ? `<button type="button" class="opt-chip opt-noodle ${selected ? "is-selected" : ""}" data-action="draft-noodle" data-value="${opt.id}" role="radio" aria-checked="${selected}">${tNoodle(opt.id)}</button>`
-              : `<button type="button" class="opt-chip opt-noodle is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false"><span>${tNoodle(opt.id)}</span><em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em></button>`;
+              ? `<button type="button" class="opt-chip opt-noodle ${selected ? "is-selected" : ""}" data-action="draft-noodle" data-value="${escapeHtml(opt.id)}" role="radio" aria-checked="${selected}">${labelText}</button>`
+              : `<button type="button" class="opt-chip opt-noodle is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false"><span>${labelText}</span><em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em></button>`;
           }).join("")}
         </div>
         ${allNoodlesSoldOut ? `<div class="opt-soldout-alert" role="alert">${icon("alert")}<span>${t("allNoodlesSoldOutWarn")}</span></div>` : ""}
@@ -323,17 +386,18 @@ function itemModal(state) {
       ${showSize ? `<div class="opt-section">
         <div class="opt-section-head"><strong>${t("chooseSizeTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
         <div class="size-grid" role="radiogroup" aria-label="${escapeHtml(t("chooseSizeAria"))}">
-          ${sizeOptions.map(opt => {
+          ${getItemSizeOptions(item).map(opt => {
             const avail = isSizeAvailableForItem(item, opt.id);
             const selected = avail && draft.size === opt.id;
             const sPrice = lineUnitPrice(item, opt.id);
+            const labelText = escapeHtml(resolveSizeLabel(item, opt));
             return avail
-              ? `<button type="button" class="size-card ${selected ? "is-selected" : ""}" data-action="draft-size" data-value="${opt.id}" role="radio" aria-checked="${selected}">
-                  <strong>${tSize(opt.id)}</strong>
+              ? `<button type="button" class="size-card ${selected ? "is-selected" : ""}" data-action="draft-size" data-value="${escapeHtml(opt.id)}" role="radio" aria-checked="${selected}">
+                  <strong>${labelText}</strong>
                   <span>${money(sPrice)}</span>
                 </button>`
               : `<button type="button" class="size-card is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false">
-                  <strong>${tSize(opt.id)}</strong>
+                  <strong>${labelText}</strong>
                   <em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em>
                 </button>`;
           }).join("")}

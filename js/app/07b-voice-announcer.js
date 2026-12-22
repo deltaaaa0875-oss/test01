@@ -566,16 +566,16 @@ function buildOrderAnnouncementSegments(order, cfg = readVoiceConfig()) {
     const qty = Number(item.qty) || 1;
     const name = resolveAnnouncementItemName(item, speechLang);
     const noodle =
-      item.noodle && typeof NOODLE_I18N === "object"
+      (item.noodle && typeof NOODLE_I18N === "object"
         ? (NOODLE_I18N[item.noodle]?.[speechLang] || "")
-        : "";
+        : "") || item.noodleLabel || "";
     const meat =
       item.meat && typeof MEAT_I18N === "object"
         ? (MEAT_I18N[item.meat]?.[speechLang] || "")
         : "";
     const size =
-      item.size && item.size !== "regular" && typeof SIZE_I18N === "object"
-        ? (SIZE_I18N[item.size]?.[speechLang] || "")
+      item.size && item.size !== "regular"
+        ? ((typeof SIZE_I18N === "object" ? (SIZE_I18N[item.size]?.[speechLang] || "") : "") || item.sizeLabel || "")
         : "";
     const takeaway = Boolean(item.takeaway);
     const note = resolveAnnouncementNote(item.note, speechLang);

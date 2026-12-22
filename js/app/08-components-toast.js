@@ -16,20 +16,26 @@ function renderServingBadge(takeaway, large = false) {
 function renderItemBadges(item, large = false) {
   const cls = large ? "opt-badge is-large" : "opt-badge";
   const parts = [];
-  if (item.noodle && noodleMap[item.noodle]) {
+  const noodleText = typeof resolveNoodleLabel === "function"
+    ? resolveNoodleLabel(item)
+    : (item.noodle && noodleMap[item.noodle] ? tNoodle(item.noodle) : (item.noodleLabel || ""));
+  if (noodleText) {
     const soldOutSuffix = item.noodleUnavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
     const noodleCls = item.noodleUnavailable ? "opt-noodle is-unavailable" : "opt-noodle";
-    parts.push(`<span class="${cls} ${noodleCls}">${tNoodle(item.noodle)}${soldOutSuffix}</span>`);
+    parts.push(`<span class="${cls} ${noodleCls}">${escapeHtml(noodleText)}${soldOutSuffix}</span>`);
   }
   if (item.meat && meatMap[item.meat]) {
     const meatTone = item.meat === "beef" ? "opt-meat is-beef" : "opt-meat is-pork";
     parts.push(`<span class="${cls} ${meatTone}">${tMeat(item.meat)}</span>`);
   }
-  if (item.size && sizeMap[item.size]) {
+  const sizeText = typeof resolveSizeLabel === "function"
+    ? resolveSizeLabel(item)
+    : (item.size && sizeMap[item.size] ? tSize(item.size) : (item.sizeLabel || ""));
+  if (sizeText) {
     const tone = item.size === "regular" ? "opt-size" : "opt-special";
     const soldOutSuffix = item.sizeUnavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
     const sizeCls = item.sizeUnavailable ? `${tone} is-unavailable` : tone;
-    parts.push(`<span class="${cls} ${sizeCls}">${tSize(item.size)}${soldOutSuffix}</span>`);
+    parts.push(`<span class="${cls} ${sizeCls}">${escapeHtml(sizeText)}${soldOutSuffix}</span>`);
   }
   return parts.join("");
 }

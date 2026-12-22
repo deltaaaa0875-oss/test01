@@ -15,21 +15,32 @@ const seedMenu = [
 function normalizeOrderItemMeat(item) {
   let meat = item?.meat && meatMap[item.meat] ? item.meat : null;
   let noodleOverride = null;
+  let noodleLabelOverride = null;
+  let sizeOverride = null;
+  let sizeLabelOverride = null;
   const rawOptions = Array.isArray(item?.options) ? item.options : [];
   const options = [];
   for (const opt of rawOptions) {
     const trimmed = typeof opt === "string" ? opt.trim() : "";
     const matchMeat = trimmed ? trimmed.match(/^meat:(pork|beef)$/i) : null;
-    const matchNoodle = trimmed ? trimmed.match(/^noodle:(gaolao)$/i) : null;
+    const matchGaolao = trimmed ? trimmed.match(/^noodle:(gaolao)$/i) : null;
+    const matchCustomNoodle = trimmed ? trimmed.match(/^cnoodle:([^:]+):([\s\S]+)$/i) : null;
+    const matchCustomSize = trimmed ? trimmed.match(/^csize:([^:]+):([\s\S]+)$/i) : null;
     if (matchMeat) {
       if (!meat) meat = matchMeat[1].toLowerCase();
-    } else if (matchNoodle) {
-      noodleOverride = matchNoodle[1].toLowerCase();
+    } else if (matchGaolao) {
+      noodleOverride = matchGaolao[1].toLowerCase();
+    } else if (matchCustomNoodle) {
+      noodleOverride = matchCustomNoodle[1].trim();
+      noodleLabelOverride = matchCustomNoodle[2].trim().slice(0, 40);
+    } else if (matchCustomSize) {
+      sizeOverride = matchCustomSize[1].trim();
+      sizeLabelOverride = matchCustomSize[2].trim().slice(0, 40);
     } else {
       options.push(opt);
     }
   }
-  return { meat, noodleOverride, options };
+  return { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options };
 }
 
 function defaultArchivedSummary() {
@@ -157,8 +168,12 @@ function validateAndMigrateState(raw) {
       base.hasSize = typeof entry.hasSize === "boolean" ? entry.hasSize : inferDefaultHasSize(base);
       base.hasNoodle = typeof entry.hasNoodle === "boolean" ? entry.hasNoodle : inferDefaultHasNoodle(base);
       base.hasMeat = typeof entry.hasMeat === "boolean" ? entry.hasMeat : inferDefaultHasMeat(base);
-      base.disabledNoodles = normalizeDisabledNoodles(entry.disabledNoodles);
-      base.disabledSizes = normalizeDisabledSizes(entry.disabledSizes);
+      base.customSizes = normalizeCustomSizes(entry.customSizes);
+      base.customNoodles = normalizeCustomNoodles(entry.customNoodles);
+      base.hiddenSizes = normalizeHiddenSizes(entry.hiddenSizes);
+      base.hiddenNoodles = normalizeHiddenNoodles(entry.hiddenNoodles);
+      base.disabledNoodles = normalizeDisabledNoodles(entry.disabledNoodles, base.customNoodles);
+      base.disabledSizes = normalizeDisabledSizes(entry.disabledSizes, base.customSizes);
       const normalizedSizePrices = base.hasSize ? normalizeSizePrices(entry.sizePrices, price) : null;
       if (normalizedSizePrices) {
         base.sizePrices = normalizedSizePrices;
@@ -188,7 +203,9 @@ function validateAndMigrateState(raw) {
       const items = (Array.isArray(order.items) ? order.items : [])
         .filter(item => item && typeof item === "object")
         .map(item => {
-          const { meat, noodleOverride, options } = normalizeOrderItemMeat(item);
+          const { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options } = normalizeOrderItemMeat(item);
+          const resolvedNoodleLabel = noodleLabelOverride || (typeof item.noodleLabel === "string" && item.noodleLabel.trim() ? item.noodleLabel.trim().slice(0, 40) : null);
+          const resolvedSizeLabel = sizeLabelOverride || (typeof item.sizeLabel === "string" && item.sizeLabel.trim() ? item.sizeLabel.trim().slice(0, 40) : null);
           return {
             ...item,
             name: String(item.name || ""),
@@ -196,6 +213,9 @@ function validateAndMigrateState(raw) {
             qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
             takeaway: Boolean(item.takeaway),
             ...(noodleOverride ? { noodle: noodleOverride } : {}),
+            ...(resolvedNoodleLabel ? { noodleLabel: resolvedNoodleLabel } : {}),
+            ...(sizeOverride ? { size: sizeOverride } : {}),
+            ...(resolvedSizeLabel ? { sizeLabel: resolvedSizeLabel } : {}),
             meat,
             options,
             note: String(item.note || "")
@@ -922,7 +942,9 @@ function normalizeCartLines(parsed) {
     qty: Math.max(1, Number(line.qty) || 1),
     takeaway: Boolean(line.takeaway),
     size: line.size || null,
+    sizeLabel: typeof line.sizeLabel === "string" && line.sizeLabel.trim() ? line.sizeLabel.trim().slice(0, 40) : null,
     noodle: line.noodle || null,
+    noodleLabel: typeof line.noodleLabel === "string" && line.noodleLabel.trim() ? line.noodleLabel.trim().slice(0, 40) : null,
     meat: line.meat && meatMap[line.meat] ? line.meat : null,
     options: Array.isArray(line.options) ? line.options : [],
     note: line.note || ""

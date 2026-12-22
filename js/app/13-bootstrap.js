@@ -139,16 +139,57 @@ function handleMenuFormSubmit(event) {
   const rawImage = form.get("image");
   const image = imageUrl ? null : (rawImage === "" || rawImage === null ? null : Number(rawImage));
 
+  const hiddenNoodles = normalizeHiddenNoodles(form.getAll("hiddenNoodle"));
+  const hiddenNoodleSet = new Set(hiddenNoodles);
+  const customNoodleRaw = form.getAll("customNoodleId").map(rawId => {
+    const id = String(rawId || "").trim();
+    const label = String(form.get("customNoodleLabel_" + id) || "").trim();
+    return { id, label };
+  });
+  const customNoodles = normalizeCustomNoodles(customNoodleRaw);
+
   const enabledNoodleSet = new Set(form.getAll("enabledNoodle").map(v => String(v || "").trim()));
-  const disabledNoodles = noodleOptions.filter(opt => !enabledNoodleSet.has(opt.id)).map(opt => opt.id);
+  const allNoodleIds = [...noodleOptions.filter(opt => !hiddenNoodleSet.has(opt.id)).map(opt => opt.id), ...customNoodles.map(c => c.id)];
+  const disabledNoodles = normalizeDisabledNoodles(allNoodleIds.filter(id => !enabledNoodleSet.has(id)), customNoodles);
+
+  const hiddenSizes = normalizeHiddenSizes(form.getAll("hiddenSize"));
+  const hiddenSizeSet = new Set(hiddenSizes);
+  const customSizeRaw = [];
+  for (const rawId of form.getAll("customSizeId")) {
+    const id = String(rawId || "").trim();
+    const label = String(form.get("customSizeLabel_" + id) || "").trim();
+    const rawVal = String(form.get("sizePrice_" + id) ?? "").trim();
+    const fieldEl = event.target.elements.namedItem("sizePrice_" + id);
+    const num = Number(rawVal);
+    if (form.has("hasSize") && (!rawVal || !Number.isFinite(num) || num <= 0)) {
+      if (fieldEl?.setCustomValidity) {
+        fieldEl.setCustomValidity(t("priceInvalidMsg"));
+        fieldEl.reportValidity();
+      } else {
+        showToast(t("priceInvalidMsg"));
+      }
+      fieldEl?.focus?.();
+      return;
+    }
+    if (Number.isFinite(num) && num > 0) {
+      customSizeRaw.push({ id, label, price: roundMoney(num) });
+    }
+  }
+  const customSizes = normalizeCustomSizes(customSizeRaw);
+
   const enabledSizeSet = new Set(form.getAll("enabledSize").map(v => String(v || "").trim()));
-  const disabledSizes = sizeOptions.filter(opt => !enabledSizeSet.has(opt.id)).map(opt => opt.id);
+  const allSizeIds = [...sizeOptions.filter(opt => !hiddenSizeSet.has(opt.id)).map(opt => opt.id), ...customSizes.map(c => c.id)];
+  const disabledSizes = normalizeDisabledSizes(allSizeIds.filter(id => !enabledSizeSet.has(id)), customSizes);
 
   let finalPrice = price;
   let sizePrices = null;
   if (form.has("hasSize")) {
     sizePrices = {};
     for (const opt of sizeOptions) {
+      if (hiddenSizeSet.has(opt.id)) {
+        sizePrices[opt.id] = roundMoney(price + opt.extra);
+        continue;
+      }
       const rawVal = String(form.get("sizePrice_" + opt.id) ?? "").trim();
       const fieldEl = event.target.elements.namedItem("sizePrice_" + opt.id);
       if (rawVal === "") {
@@ -168,7 +209,7 @@ function handleMenuFormSubmit(event) {
         sizePrices[opt.id] = roundMoney(num);
       }
     }
-    finalPrice = sizePrices.regular;
+    finalPrice = !hiddenSizeSet.has("regular") && sizePrices.regular ? sizePrices.regular : price;
   }
 
   const changes = {
@@ -182,6 +223,10 @@ function handleMenuFormSubmit(event) {
     hasSize: form.has("hasSize"),
     hasNoodle: form.has("hasNoodle"),
     hasMeat: form.has("hasMeat"),
+    hiddenSizes,
+    hiddenNoodles,
+    customSizes,
+    customNoodles,
     disabledNoodles,
     disabledSizes,
     available: form.has("available")
@@ -477,6 +522,19 @@ function handleFormSubmit(event) {
 }
 
 function handleKeydown(event) {
+  if (event.key === "Enter" && dialog.open && event.target?.closest?.("#menu-form")) {
+    const tid = event.target.id;
+    if (tid === "new-custom-size-label" || tid === "new-custom-size-price") {
+      event.preventDefault();
+      actionHandlers["add-custom-size"]?.({ state: readState(), event });
+      return;
+    }
+    if (tid === "new-custom-noodle-label") {
+      event.preventDefault();
+      actionHandlers["add-custom-noodle"]?.({ state: readState(), event });
+      return;
+    }
+  }
   // Keyboard PIN entry on staff lock screen
   if (!customerTable && !invalidTable && !isStaffUnlocked() && !dialog.open) {
     const tag = event.target?.tagName;
@@ -798,8 +856,9 @@ async function handleChange(event) {
     const menuForm = target.closest("#menu-form");
     const countEl = dialog.querySelector("#menu-size-sub-count");
     if (menuForm && countEl) {
+      const total = menuForm.querySelectorAll('input[name="enabledSize"]').length;
       const avail = menuForm.querySelectorAll('input[name="enabledSize"]:checked').length;
-      countEl.textContent = t("sizeAvailCount", { available: avail, total: sizeOptions.length });
+      countEl.textContent = t("sizeAvailCount", { available: avail, total });
       countEl.classList.toggle("is-empty", avail === 0);
     }
     return;
@@ -815,8 +874,9 @@ async function handleChange(event) {
     const menuForm = target.closest("#menu-form");
     const countEl = dialog.querySelector("#menu-noodle-sub-count");
     if (menuForm && countEl) {
+      const total = menuForm.querySelectorAll('input[name="enabledNoodle"]').length;
       const avail = menuForm.querySelectorAll('input[name="enabledNoodle"]:checked').length;
-      countEl.textContent = t("noodleAvailCount", { available: avail, total: noodleOptions.length });
+      countEl.textContent = t("noodleAvailCount", { available: avail, total });
       countEl.classList.toggle("is-empty", avail === 0);
     }
     return;
@@ -930,8 +990,8 @@ function handleExternalStateSync(nextState) {
   } else if (dialog.querySelector(".cart-list") || dialog.querySelector('[data-action="submit-order"]')) {
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
-      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, noodle, meat, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, noodle, meat, options, note
+      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note
       }));
       persistCart();
       cartModal(state);

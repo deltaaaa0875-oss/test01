@@ -214,8 +214,8 @@ function buildSheetOrderPayload(order) {
   const items = (order.items || []).map(item => ({
     itemId: item.itemId || "",
     name: sanitizeSpreadsheetText(item.name || ""),
-    size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : "",
-    noodle: item.noodle && noodleMap[item.noodle] ? noodleMap[item.noodle].label : "",
+    size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : (item.sizeLabel || ""),
+    noodle: item.noodle && noodleMap[item.noodle] ? noodleMap[item.noodle].label : (item.noodleLabel || ""),
     meat: item.meat && meatMap[item.meat] ? meatMap[item.meat].label : "",
     servingType: item.takeaway ? "กลับบ้าน" : "ทานที่ร้าน",
     qty: Number(item.qty) || 0,

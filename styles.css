@@ -1703,8 +1703,15 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .size-sub-card.is-unavailable { border-color: #fecaca; background: #fef2f2; color: #6b7280; }
 .size-sub-card.is-unavailable .noodle-stock-name { text-decoration: line-through; }
 .size-sub-card.is-unavailable .noodle-stock-label { color: #b91c1c; }
+.size-sub-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .size-sub-toggle {
   position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1766,8 +1773,16 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
 }
+.noodle-sub-item {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
 .noodle-sub-chip {
   position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1783,6 +1798,98 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   cursor: pointer;
   user-select: none;
   transition: border-color .14s, background .14s;
+}
+.custom-opt-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--danger-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--danger);
+  cursor: pointer;
+  flex: none;
+}
+.custom-opt-remove:hover { background: var(--danger-bg); border-color: #f87171; }
+.custom-opt-remove svg { width: 14px; height: 14px; }
+.restore-opts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+}
+.restore-opts-bar[hidden] { display: none; }
+.restore-opts-label {
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.restore-opt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .14s, background .14s, color .14s;
+}
+.restore-opt-pill:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft, #fef2f2);
+  color: var(--brand);
+}
+.restore-opt-pill svg { width: 12px; height: 12px; }
+.custom-opt-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
+}
+.custom-opt-add-row.custom-size-add-row {
+  grid-template-columns: minmax(0, 1.5fr) minmax(76px, .8fr) auto;
+}
+.custom-opt-add-row input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 600;
+}
+.custom-opt-add-row input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(194, 59, 34, 0.14);
+}
+.custom-opt-add-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  white-space: nowrap;
+  font-size: .84rem;
+}
+@media (max-width: 480px) {
+  .custom-opt-add-row.custom-size-add-row {
+    grid-template-columns: minmax(0, 1fr) minmax(80px, .6fr);
+  }
+  .custom-opt-add-row.custom-size-add-row .custom-opt-add-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 .noodle-sub-chip > input[type="checkbox"] {
   position: absolute;

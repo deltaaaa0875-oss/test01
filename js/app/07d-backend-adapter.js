@@ -53,6 +53,10 @@ create table if not exists public.pos_menu_items (
   has_meat boolean not null default false,
   disabled_noodles jsonb not null default '[]'::jsonb,
   disabled_sizes jsonb not null default '[]'::jsonb,
+  hidden_noodles jsonb not null default '[]'::jsonb,
+  hidden_sizes jsonb not null default '[]'::jsonb,
+  custom_noodles jsonb not null default '[]'::jsonb,
+  custom_sizes jsonb not null default '[]'::jsonb,
   size_prices jsonb,
   i18n jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
@@ -62,6 +66,10 @@ create table if not exists public.pos_menu_items (
 alter table public.pos_menu_items add column if not exists has_meat boolean not null default false;
 alter table public.pos_menu_items add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
 alter table public.pos_menu_items add column if not exists disabled_sizes jsonb not null default '[]'::jsonb;
+alter table public.pos_menu_items add column if not exists hidden_noodles jsonb not null default '[]'::jsonb;
+alter table public.pos_menu_items add column if not exists hidden_sizes jsonb not null default '[]'::jsonb;
+alter table public.pos_menu_items add column if not exists custom_noodles jsonb not null default '[]'::jsonb;
+alter table public.pos_menu_items add column if not exists custom_sizes jsonb not null default '[]'::jsonb;
 alter table public.pos_menu_items add column if not exists size_prices jsonb;
 
 create table if not exists public.pos_orders (
@@ -187,6 +195,10 @@ begin
     v_qty := greatest(1, least(999, coalesce(floor((v_item->>'qty')::numeric)::integer, 1)));
     if v_menu.has_size then
       v_size := case when lower(coalesce(v_item->>'size', '')) in ('regular', 'special', 'jumbo') then lower(v_item->>'size') else 'regular' end;
+      if (jsonb_typeof(v_menu.hidden_sizes) = 'array' and v_menu.hidden_sizes ? v_size)
+         or (jsonb_typeof(v_menu.i18n->'_hiddenSizes') = 'array' and (v_menu.i18n->'_hiddenSizes') ? v_size) then
+        raise exception 'Size not available for this item' using errcode = 'P0002';
+      end if;
       if (jsonb_typeof(v_menu.disabled_sizes) = 'array' and v_menu.disabled_sizes ? v_size)
          or (jsonb_typeof(v_menu.i18n->'_disabledSizes') = 'array' and (v_menu.i18n->'_disabledSizes') ? v_size) then
         raise exception 'Size sold out for this item' using errcode = 'P0002';
@@ -202,6 +214,12 @@ begin
       v_size := null; v_size_extra := 0; v_unit_price := round((v_menu.price)::numeric, 2);
     end if;
     v_noodle := case when v_menu.has_noodle then (case when lower(coalesce(v_item->>'noodle', '')) in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then lower(v_item->>'noodle') else 'sen-lek' end) else null end;
+    if v_noodle is not null and (
+      (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_noodle)
+      or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_noodle)
+    ) then
+      raise exception 'Noodle type not available for this item' using errcode = 'P0002';
+    end if;
     if v_noodle is not null and jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_noodle then
       raise exception 'Noodle type sold out for this item' using errcode = 'P0002';
     end if;
@@ -685,6 +703,10 @@ function canonicalMenuSignature(item, sortOrder) {
     hasMeat: Boolean(typeof item?.hasMeat === "boolean" ? item.hasMeat : supportsMeat(item)),
     disabledNoodles: getItemDisabledNoodles(item),
     disabledSizes: getItemDisabledSizes(item),
+    hiddenNoodles: getItemHiddenNoodles(item),
+    hiddenSizes: getItemHiddenSizes(item),
+    customNoodles: getItemCustomNoodles(item),
+    customSizes: getItemCustomSizes(item),
     sizePrices: Boolean(typeof item?.hasSize === "boolean" ? item.hasSize : supportsSize(item)) ? normalizeSizePrices(item?.sizePrices, item?.price) : null,
     i18n: item?.i18n && typeof item.i18n === "object" && !Array.isArray(item.i18n) ? item.i18n : {},
     sortOrder
@@ -789,6 +811,10 @@ const supabaseLegacyCols = {
   hasMeat: false,
   menuDisabledNoodles: false,
   menuDisabledSizes: false,
+  menuHiddenNoodles: false,
+  menuHiddenSizes: false,
+  menuCustomNoodles: false,
+  menuCustomSizes: false,
   menuSizePrices: false
 };
 
@@ -866,13 +892,41 @@ function prepareMenuRow(row) {
     i18nMutated = true;
   }
   if (supabaseLegacyCols.menuDisabledNoodles && "disabled_noodles" in next) {
-    i18n._disabledNoodles = normalizeDisabledNoodles(next.disabled_noodles);
+    i18n._disabledNoodles = normalizeDisabledNoodles(next.disabled_noodles, next.custom_noodles || i18n._customNoodles);
     delete next.disabled_noodles;
     i18nMutated = true;
   }
   if (supabaseLegacyCols.menuDisabledSizes && "disabled_sizes" in next) {
-    i18n._disabledSizes = normalizeDisabledSizes(next.disabled_sizes);
+    i18n._disabledSizes = normalizeDisabledSizes(next.disabled_sizes, next.custom_sizes || i18n._customSizes);
     delete next.disabled_sizes;
+    i18nMutated = true;
+  }
+  if (supabaseLegacyCols.menuHiddenNoodles && "hidden_noodles" in next) {
+    const cleanHN = normalizeHiddenNoodles(next.hidden_noodles);
+    if (cleanHN.length) i18n._hiddenNoodles = cleanHN;
+    else delete i18n._hiddenNoodles;
+    delete next.hidden_noodles;
+    i18nMutated = true;
+  }
+  if (supabaseLegacyCols.menuHiddenSizes && "hidden_sizes" in next) {
+    const cleanHS = normalizeHiddenSizes(next.hidden_sizes);
+    if (cleanHS.length) i18n._hiddenSizes = cleanHS;
+    else delete i18n._hiddenSizes;
+    delete next.hidden_sizes;
+    i18nMutated = true;
+  }
+  if (supabaseLegacyCols.menuCustomNoodles && "custom_noodles" in next) {
+    const cleanCN = normalizeCustomNoodles(next.custom_noodles);
+    if (cleanCN.length) i18n._customNoodles = cleanCN;
+    else delete i18n._customNoodles;
+    delete next.custom_noodles;
+    i18nMutated = true;
+  }
+  if (supabaseLegacyCols.menuCustomSizes && "custom_sizes" in next) {
+    const cleanCS = normalizeCustomSizes(next.custom_sizes);
+    if (cleanCS.length) i18n._customSizes = cleanCS;
+    else delete i18n._customSizes;
+    delete next.custom_sizes;
     i18nMutated = true;
   }
   if (supabaseLegacyCols.menuSizePrices && "size_prices" in next) {
@@ -892,28 +946,48 @@ function toLegacyMenuRow(row) {
   const i18n = row?.i18n && typeof row.i18n === "object" && !Array.isArray(row.i18n)
     ? { ...row.i18n }
     : {};
+  const cleanCN = normalizeCustomNoodles(row?.custom_noodles);
+  const cleanCS = normalizeCustomSizes(row?.custom_sizes);
   if ("has_meat" in (row || {})) {
     i18n._hasMeat = Boolean(row?.has_meat);
   }
   if ("disabled_noodles" in (row || {})) {
-    i18n._disabledNoodles = normalizeDisabledNoodles(row?.disabled_noodles);
+    i18n._disabledNoodles = normalizeDisabledNoodles(row?.disabled_noodles, cleanCN);
   }
   if ("disabled_sizes" in (row || {})) {
-    i18n._disabledSizes = normalizeDisabledSizes(row?.disabled_sizes);
+    i18n._disabledSizes = normalizeDisabledSizes(row?.disabled_sizes, cleanCS);
+  }
+  if ("hidden_noodles" in (row || {})) {
+    const cleanHN = normalizeHiddenNoodles(row?.hidden_noodles);
+    if (cleanHN.length) i18n._hiddenNoodles = cleanHN;
+    else delete i18n._hiddenNoodles;
+  }
+  if ("hidden_sizes" in (row || {})) {
+    const cleanHS = normalizeHiddenSizes(row?.hidden_sizes);
+    if (cleanHS.length) i18n._hiddenSizes = cleanHS;
+    else delete i18n._hiddenSizes;
+  }
+  if ("custom_noodles" in (row || {})) {
+    if (cleanCN.length) i18n._customNoodles = cleanCN;
+    else delete i18n._customNoodles;
+  }
+  if ("custom_sizes" in (row || {})) {
+    if (cleanCS.length) i18n._customSizes = cleanCS;
+    else delete i18n._customSizes;
   }
   if ("size_prices" in (row || {})) {
     const cleanSizes = normalizeSizePrices(row?.size_prices, row?.price);
     if (cleanSizes) i18n._sizePrices = cleanSizes;
     else delete i18n._sizePrices;
   }
-  const { has_meat: _ignoredMeat, disabled_noodles: _ignoredNoodles, disabled_sizes: _ignoredDisabledSizes, size_prices: _ignoredSizes, ...rest } = row || {};
+  const { has_meat: _ignoredMeat, disabled_noodles: _ignoredNoodles, disabled_sizes: _ignoredDisabledSizes, hidden_noodles: _ignoredHN, hidden_sizes: _ignoredHS, custom_noodles: _ignoredCN, custom_sizes: _ignoredCS, size_prices: _ignoredSizes, ...rest } = row || {};
   return { ...rest, i18n };
 }
 
 async function upsertSupabaseMenuRows(sb, rowOrRows) {
   let res = null;
   const isArr = Array.isArray(rowOrRows);
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 9; attempt++) {
     const payload = isArr ? rowOrRows.map(prepareMenuRow) : prepareMenuRow(rowOrRows);
     res = await sb.from("pos_menu_items").upsert(payload, { onConflict: "id" });
     if (!res?.error) return res;
@@ -928,6 +1002,22 @@ async function upsertSupabaseMenuRows(sb, rowOrRows) {
     }
     if (!supabaseLegacyCols.menuDisabledSizes && isMissingColumnError(res.error, "disabled_sizes")) {
       supabaseLegacyCols.menuDisabledSizes = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.menuHiddenNoodles && isMissingColumnError(res.error, "hidden_noodles")) {
+      supabaseLegacyCols.menuHiddenNoodles = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.menuHiddenSizes && isMissingColumnError(res.error, "hidden_sizes")) {
+      supabaseLegacyCols.menuHiddenSizes = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.menuCustomNoodles && isMissingColumnError(res.error, "custom_noodles")) {
+      supabaseLegacyCols.menuCustomNoodles = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.menuCustomSizes && isMissingColumnError(res.error, "custom_sizes")) {
+      supabaseLegacyCols.menuCustomSizes = true;
       retried = true;
     }
     if (!supabaseLegacyCols.menuSizePrices && isMissingColumnError(res.error, "size_prices")) {
@@ -987,6 +1077,10 @@ function menuItemToDbRow(item, storeId = "default", sortOrder = 0) {
     has_meat: Boolean(typeof item.hasMeat === "boolean" ? item.hasMeat : supportsMeat(item)),
     disabled_noodles: getItemDisabledNoodles(item),
     disabled_sizes: getItemDisabledSizes(item),
+    hidden_noodles: getItemHiddenNoodles(item),
+    hidden_sizes: getItemHiddenSizes(item),
+    custom_noodles: getItemCustomNoodles(item),
+    custom_sizes: getItemCustomSizes(item),
     size_prices: Boolean(typeof item.hasSize === "boolean" ? item.hasSize : supportsSize(item)) ? normalizeSizePrices(item.sizePrices, item.price) : null,
     i18n: item.i18n && typeof item.i18n === "object" && !Array.isArray(item.i18n) ? item.i18n : {},
     sort_order: Number.isInteger(parsedOrder) ? parsedOrder : 0
@@ -1002,12 +1096,24 @@ function menuItemFromDbRow(row) {
   const legacyHasMeat = typeof rawI18n._hasMeat === "boolean" ? rawI18n._hasMeat : undefined;
   const legacyDisabledNoodles = rawI18n._disabledNoodles;
   const legacyDisabledSizes = rawI18n._disabledSizes;
+  const legacyHiddenNoodles = rawI18n._hiddenNoodles;
+  const legacyHiddenSizes = rawI18n._hiddenSizes;
+  const legacyCustomNoodles = rawI18n._customNoodles;
+  const legacyCustomSizes = rawI18n._customSizes;
   const legacySizePrices = rawI18n._sizePrices;
   delete rawI18n._hasMeat;
   delete rawI18n._disabledNoodles;
   delete rawI18n._disabledSizes;
+  delete rawI18n._hiddenNoodles;
+  delete rawI18n._hiddenSizes;
+  delete rawI18n._customNoodles;
+  delete rawI18n._customSizes;
   delete rawI18n._sizePrices;
   const parsedPrice = Math.max(1, safeMoneyRound(row.price));
+  const customNoodles = normalizeCustomNoodles(row.custom_noodles ?? row.customNoodles ?? legacyCustomNoodles);
+  const customSizes = normalizeCustomSizes(row.custom_sizes ?? row.customSizes ?? legacyCustomSizes);
+  const hiddenNoodles = normalizeHiddenNoodles(row.hidden_noodles ?? row.hiddenNoodles ?? legacyHiddenNoodles);
+  const hiddenSizes = normalizeHiddenSizes(row.hidden_sizes ?? row.hiddenSizes ?? legacyHiddenSizes);
   const item = {
     id: String(row.id),
     name: String(row.name || ""),
@@ -1018,12 +1124,16 @@ function menuItemFromDbRow(row) {
     available: row.available !== false,
     hasSize: Boolean(row.has_size ?? row.hasSize),
     hasNoodle: Boolean(row.has_noodle ?? row.hasNoodle),
-    disabledNoodles: normalizeDisabledNoodles(row.disabled_noodles ?? row.disabledNoodles ?? legacyDisabledNoodles),
-    disabledSizes: normalizeDisabledSizes(row.disabled_sizes ?? row.disabledSizes ?? legacyDisabledSizes),
+    customNoodles,
+    customSizes,
+    hiddenNoodles,
+    hiddenSizes,
+    disabledNoodles: normalizeDisabledNoodles(row.disabled_noodles ?? row.disabledNoodles ?? legacyDisabledNoodles, customNoodles),
+    disabledSizes: normalizeDisabledSizes(row.disabled_sizes ?? row.disabledSizes ?? legacyDisabledSizes, customSizes),
     sortOrder: Number.isFinite(Number(row.sort_order ?? row.sortOrder)) ? Number(row.sort_order ?? row.sortOrder) : 0
   };
-  const customSizes = item.hasSize ? normalizeSizePrices(row.size_prices ?? row.sizePrices ?? legacySizePrices, parsedPrice) : null;
-  if (customSizes) item.sizePrices = customSizes;
+  const customSizePrices = item.hasSize ? normalizeSizePrices(row.size_prices ?? row.sizePrices ?? legacySizePrices, parsedPrice) : null;
+  if (customSizePrices) item.sizePrices = customSizePrices;
   if (typeof row.has_meat === "boolean") item.hasMeat = row.has_meat;
   else if (typeof row.hasMeat === "boolean") item.hasMeat = row.hasMeat;
   else if (typeof legacyHasMeat === "boolean") item.hasMeat = legacyHasMeat;
@@ -1070,8 +1180,18 @@ function orderFromDbRow(row) {
     status: row?.status || "new",
     items: (Array.isArray(row?.items) ? row.items : []).map(it => {
       if (!it || typeof it !== "object") return it;
-      const { meat, noodleOverride, options } = normalizeOrderItemMeat(it);
-      return { ...it, ...(noodleOverride ? { noodle: noodleOverride } : {}), meat, options };
+      const { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options } = normalizeOrderItemMeat(it);
+      const resolvedNoodleLabel = noodleLabelOverride || (typeof it.noodleLabel === "string" && it.noodleLabel.trim() ? it.noodleLabel.trim().slice(0, 40) : null);
+      const resolvedSizeLabel = sizeLabelOverride || (typeof it.sizeLabel === "string" && it.sizeLabel.trim() ? it.sizeLabel.trim().slice(0, 40) : null);
+      return {
+        ...it,
+        ...(noodleOverride ? { noodle: noodleOverride } : {}),
+        ...(resolvedNoodleLabel ? { noodleLabel: resolvedNoodleLabel } : {}),
+        ...(sizeOverride ? { size: sizeOverride } : {}),
+        ...(resolvedSizeLabel ? { sizeLabel: resolvedSizeLabel } : {}),
+        meat,
+        options
+      };
     }),
     createdAt: Number(row?.created_at ?? row?.createdAt) || Date.now()
   };
@@ -1790,12 +1910,16 @@ function createSupabaseAdapter(rawCfg) {
       if (!it || typeof it !== "object") return it;
       const needMeatToken = Boolean(it.meat && meatMap[it.meat]);
       const needGaolaoToken = it.noodle === "gaolao";
-      if (!needMeatToken && !needGaolaoToken) return it;
+      const needCustomNoodleToken = Boolean(it.noodleLabel && it.noodle && !noodleMap[it.noodle]);
+      const needCustomSizeToken = Boolean(it.sizeLabel && it.size && !sizeMap[it.size]);
+      if (!needMeatToken && !needGaolaoToken && !needCustomNoodleToken && !needCustomSizeToken) return it;
       const opts = Array.isArray(it.options)
-        ? it.options.filter(o => !/^(meat:(pork|beef)|noodle:gaolao)$/i.test(String(o || "").trim()))
+        ? it.options.filter(o => !/^(meat:(pork|beef)|noodle:gaolao|cnoodle:|csize:)/i.test(String(o || "").trim()))
         : [];
       if (needMeatToken) opts.push(`meat:${it.meat}`);
       if (needGaolaoToken) opts.push("noodle:gaolao");
+      if (needCustomNoodleToken) opts.push(`cnoodle:${it.noodle}:${it.noodleLabel}`);
+      if (needCustomSizeToken) opts.push(`csize:${it.size}:${it.sizeLabel}`);
       return { ...it, options: opts };
     });
     const rpcRes = await sb.rpc("create_customer_order", {

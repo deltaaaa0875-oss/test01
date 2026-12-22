@@ -185,10 +185,16 @@ const matchesTableFilter = (status, choice) =>
   choice === "all" || (choice === "busy" ? status !== "free" : status === choice);
 
 function lineUnitPrice(item, sizeId) {
-  if (sizeId && sizeMap[sizeId]) {
-    const custom = item?.sizePrices && typeof item.sizePrices === "object" ? Number(item.sizePrices[sizeId]) : NaN;
-    if (Number.isFinite(custom) && custom > 0) return roundMoney(custom);
-    return roundMoney(item.price + sizeMap[sizeId].extra);
+  if (sizeId) {
+    const opt = typeof findItemSizeOption === "function" ? findItemSizeOption(item, sizeId) : null;
+    if (opt?.custom && Number.isFinite(opt.price) && opt.price > 0) {
+      return roundMoney(opt.price);
+    }
+    if (sizeMap[sizeId]) {
+      const custom = item?.sizePrices && typeof item.sizePrices === "object" ? Number(item.sizePrices[sizeId]) : NaN;
+      if (Number.isFinite(custom) && custom > 0) return roundMoney(custom);
+      return roundMoney(item.price + sizeMap[sizeId].extra);
+    }
   }
   return roundMoney(item.price);
 }
@@ -198,15 +204,21 @@ function resolveCart(state, list) {
     .map(line => {
       const item = state.menu.find(entry => entry.id === line.itemId && entry.available);
       if (!item) return null;
-      const needSize = supportsSize(item);
+      const needSize = supportsSize(item) && getItemSizeOptions(item).length > 0;
+      const sizeOpt = needSize && line.size ? findItemSizeOption(item, line.size) : null;
       const size = needSize
-        ? (line.size && sizeMap[line.size] ? line.size : getDefaultSizeForItem(item))
+        ? (sizeOpt ? sizeOpt.id : getDefaultSizeForItem(item))
         : null;
+      const resolvedSizeOpt = size ? findItemSizeOption(item, size) : null;
+      const sizeLabel = resolvedSizeOpt?.custom ? resolvedSizeOpt.label : null;
       const sizeUnavailable = Boolean(needSize && (!size || !isSizeAvailableForItem(item, size)));
-      const needNoodle = supportsNoodle(item);
+      const needNoodle = supportsNoodle(item) && getItemNoodleOptions(item).length > 0;
+      const noodleOpt = needNoodle && line.noodle ? findItemNoodleOption(item, line.noodle) : null;
       const noodle = needNoodle
-        ? (line.noodle && noodleMap[line.noodle] ? line.noodle : getDefaultNoodleForItem(item))
+        ? (noodleOpt ? noodleOpt.id : getDefaultNoodleForItem(item))
         : null;
+      const resolvedNoodleOpt = noodle ? findItemNoodleOption(item, noodle) : null;
+      const noodleLabel = resolvedNoodleOpt?.custom ? resolvedNoodleOpt.label : null;
       const noodleUnavailable = Boolean(needNoodle && (!noodle || !isNoodleAvailableForItem(item, noodle)));
       const meat = supportsMeat(item) ? (line.meat && meatMap[line.meat] ? line.meat : "pork") : null;
       return {
@@ -217,8 +229,10 @@ function resolveCart(state, list) {
         qty: line.qty,
         takeaway: Boolean(line.takeaway),
         size,
+        sizeLabel,
         sizeUnavailable,
         noodle,
+        noodleLabel,
         noodleUnavailable,
         meat,
         options: line.options || [],
@@ -236,7 +250,7 @@ function cartQtyForItem(itemId, list = ui.cart) {
 }
 
 function buildOrderItems(chosen) {
-  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, noodle, meat, options, note }) => ({
+  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
     itemId: id,
     name,
     ...(i18n ? { i18n: structuredClone(i18n) } : {}),
@@ -246,7 +260,9 @@ function buildOrderItems(chosen) {
     qty,
     takeaway: Boolean(takeaway),
     size: size || null,
+    ...(sizeLabel ? { sizeLabel } : {}),
     noodle: noodle || null,
+    ...(noodleLabel ? { noodleLabel } : {}),
     meat: meat || null,
     options: [...(options || [])],
     note: (note || "").trim()

@@ -140,7 +140,55 @@ function getItemSizePrices(item) {
   };
 }
 
-function normalizeDisabledSizes(raw) {
+function normalizeDisabledSizes(raw, customSizes = []) {
+  if (!Array.isArray(raw)) return [];
+  const valid = new Set([
+    ...Object.keys(sizeMap),
+    ...(Array.isArray(customSizes) ? customSizes.map(c => c?.id).filter(Boolean) : [])
+  ]);
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const id = String(entry || "").trim();
+    if (valid.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function normalizeCustomSizes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set(Object.keys(sizeMap));
+  const out = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = String(entry.id || "").trim();
+    const label = String(entry.label || "").trim().slice(0, 40);
+    const num = Number(entry.price);
+    if (!id || !label || !Number.isFinite(num) || num <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label, price: Math.round((num + Number.EPSILON) * 100) / 100 });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+function normalizeCustomNoodles(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set(Object.keys(noodleMap));
+  const out = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = String(entry.id || "").trim();
+    const label = String(entry.label || "").trim().slice(0, 40);
+    if (!id || !label || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+function normalizeHiddenSizes(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Set();
   const out = [];
@@ -153,18 +201,82 @@ function normalizeDisabledSizes(raw) {
   }
   return out;
 }
+function normalizeHiddenNoodles(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const id = String(entry || "").trim();
+    if (noodleMap[id] && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function getItemHiddenSizes(item) {
+  return normalizeHiddenSizes(item?.hiddenSizes);
+}
+function getItemHiddenNoodles(item) {
+  return normalizeHiddenNoodles(item?.hiddenNoodles);
+}
+function getItemCustomSizes(item) {
+  return normalizeCustomSizes(item?.customSizes);
+}
+function getItemCustomNoodles(item) {
+  return normalizeCustomNoodles(item?.customNoodles);
+}
+function getItemSizeOptions(item) {
+  const basePrices = getItemSizePrices(item);
+  const hidden = new Set(getItemHiddenSizes(item));
+  return [
+    ...sizeOptions.filter(opt => !hidden.has(opt.id)).map(opt => ({ id: opt.id, label: opt.label, extra: opt.extra, price: basePrices[opt.id], custom: false })),
+    ...getItemCustomSizes(item).map(c => ({ id: c.id, label: c.label, extra: 0, price: c.price, custom: true }))
+  ];
+}
+function getItemNoodleOptions(item) {
+  const hidden = new Set(getItemHiddenNoodles(item));
+  return [
+    ...noodleOptions.filter(opt => !hidden.has(opt.id)).map(opt => ({ id: opt.id, label: opt.label, custom: false })),
+    ...getItemCustomNoodles(item).map(c => ({ id: c.id, label: c.label, custom: true }))
+  ];
+}
+function findItemSizeOption(item, sizeId) {
+  if (!sizeId) return null;
+  return getItemSizeOptions(item).find(opt => opt.id === sizeId) || null;
+}
+function findItemNoodleOption(item, noodleId) {
+  if (!noodleId) return null;
+  return getItemNoodleOptions(item).find(opt => opt.id === noodleId) || null;
+}
 function getItemDisabledSizes(item) {
-  return normalizeDisabledSizes(item?.disabledSizes);
+  return normalizeDisabledSizes(item?.disabledSizes, getItemCustomSizes(item));
 }
 function isSizeAvailableForItem(item, sizeId) {
-  return Boolean(sizeMap[sizeId]) && !getItemDisabledSizes(item).includes(sizeId);
+  return Boolean(findItemSizeOption(item, sizeId)) && !getItemDisabledSizes(item).includes(sizeId);
 }
 function getAvailableSizesForItem(item) {
   const disabled = new Set(getItemDisabledSizes(item));
-  return sizeOptions.filter(opt => !disabled.has(opt.id));
+  return getItemSizeOptions(item).filter(opt => !disabled.has(opt.id));
 }
 function getDefaultSizeForItem(item) {
   return getAvailableSizesForItem(item)[0]?.id || null;
+}
+function resolveNoodleLabel(item, opt = null) {
+  const id = opt?.id || item?.noodle || "";
+  if (id && noodleMap[id]) return typeof tNoodle === "function" ? tNoodle(id) : noodleMap[id].label;
+  if (opt?.label) return opt.label;
+  if (item?.noodleLabel) return item.noodleLabel;
+  const found = id ? findItemNoodleOption(item, id) : null;
+  return found?.label || "";
+}
+function resolveSizeLabel(item, opt = null) {
+  const id = opt?.id || item?.size || "";
+  if (id && sizeMap[id]) return typeof tSize === "function" ? tSize(id) : sizeMap[id].label;
+  if (opt?.label) return opt.label;
+  if (item?.sizeLabel) return item.sizeLabel;
+  const found = id ? findItemSizeOption(item, id) : null;
+  return found?.label || "";
 }
 
 const noodleOptions = [
@@ -218,13 +330,17 @@ const supportsSize = item => typeof item?.hasSize === "boolean" ? item.hasSize :
 const supportsNoodle = item => typeof item?.hasNoodle === "boolean" ? item.hasNoodle : inferDefaultHasNoodle(item);
 const supportsMeat = item => typeof item?.hasMeat === "boolean" ? item.hasMeat : inferDefaultHasMeat(item);
 
-function normalizeDisabledNoodles(raw) {
+function normalizeDisabledNoodles(raw, customNoodles = []) {
   if (!Array.isArray(raw)) return [];
+  const valid = new Set([
+    ...Object.keys(noodleMap),
+    ...(Array.isArray(customNoodles) ? customNoodles.map(c => c?.id).filter(Boolean) : [])
+  ]);
   const seen = new Set();
   const out = [];
   for (const entry of raw) {
     const id = String(entry || "").trim();
-    if (noodleMap[id] && !seen.has(id)) {
+    if (valid.has(id) && !seen.has(id)) {
       seen.add(id);
       out.push(id);
     }
@@ -246,14 +362,14 @@ function getDefaultNoodle(state) {
 }
 
 function getItemDisabledNoodles(item) {
-  return normalizeDisabledNoodles(item?.disabledNoodles);
+  return normalizeDisabledNoodles(item?.disabledNoodles, getItemCustomNoodles(item));
 }
 function isNoodleAvailableForItem(item, noodleId) {
-  return Boolean(noodleMap[noodleId]) && !getItemDisabledNoodles(item).includes(noodleId);
+  return Boolean(findItemNoodleOption(item, noodleId)) && !getItemDisabledNoodles(item).includes(noodleId);
 }
 function getAvailableNoodlesForItem(item) {
   const disabled = new Set(getItemDisabledNoodles(item));
-  return noodleOptions.filter(opt => !disabled.has(opt.id));
+  return getItemNoodleOptions(item).filter(opt => !disabled.has(opt.id));
 }
 function getDefaultNoodleForItem(item) {
   return getAvailableNoodlesForItem(item)[0]?.id || null;
