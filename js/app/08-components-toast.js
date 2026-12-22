@@ -27,7 +27,9 @@ function renderItemBadges(item, large = false) {
   }
   if (item.size && sizeMap[item.size]) {
     const tone = item.size === "regular" ? "opt-size" : "opt-special";
-    parts.push(`<span class="${cls} ${tone}">${tSize(item.size)}</span>`);
+    const soldOutSuffix = item.sizeUnavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
+    const sizeCls = item.sizeUnavailable ? `${tone} is-unavailable` : tone;
+    parts.push(`<span class="${cls} ${sizeCls}">${tSize(item.size)}${soldOutSuffix}</span>`);
   }
   return parts.join("");
 }
@@ -95,6 +97,7 @@ function renderCartEntry(line, { qtyPrefix, editAction }) {
         </div>
         <div class="inline-badges">${renderServingBadge(Boolean(line.takeaway))}${renderItemBadges(line)}</div>
         ${line.noodleUnavailable ? `<small class="cart-noodle-warn">${icon("alert")} ${t("cartNoodleSoldOutHint")}</small>` : ""}
+        ${line.sizeUnavailable ? `<small class="cart-noodle-warn">${icon("alert")} ${t("cartSizeSoldOutHint")}</small>` : ""}
         ${line.note ? `<small class="order-note">${t("notePrefix")} ${escapeHtml(itemNoteText(line.note))}</small>` : ""}
         <div class="cart-entry-actions">
           <button type="button" class="split-note-btn" data-action="${editAction}" data-value="${line.lineId}">${icon("edit")} ${t("editOptionsBtn")}</button>

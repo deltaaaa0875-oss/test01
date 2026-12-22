@@ -80,7 +80,8 @@ const NOODLE_I18N = {
   "sen-mee": { th: "เส้นหมี่", en: "Rice Vermicelli", zh: "米粉" },
   bamee: { th: "บะหมี่", en: "Egg Noodles", zh: "鸡蛋面" },
   "sen-yai": { th: "เส้นใหญ่", en: "Wide Rice Noodles", zh: "宽河粉" },
-  woonsen: { th: "วุ้นเส้น", en: "Glass Noodles", zh: "粉丝" }
+  woonsen: { th: "วุ้นเส้น", en: "Glass Noodles", zh: "粉丝" },
+  gaolao: { th: "เกาเหลา", en: "No Noodles (Gaolao)", zh: "无面清汤" }
 };
 
 const MEAT_I18N = {
@@ -504,7 +505,12 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "ตัวเลือกเพิ่มเติมสำหรับเมนูนี้",
     fieldHasSizeCheckbox: "มีตัวเลือกขนาด (ธรรมดา / พิเศษ / จัมโบ้)",
-    fieldSizePricesSubLabel: "กำหนดราคาตามขนาด (บาท)",
+    fieldSizePricesSubLabel: "กำหนดขนาดและราคา (บาท)",
+    sizeAvailCount: ({ available, total }) => `มีพร้อมขาย ${available}/${total} ขนาด`,
+    allSizesSoldOutWarn: "ขนาดอาหารหมดทุกรายการชั่วคราว",
+    toastSizeUnavailableInCart: "ขนาดอาหารบางรายการในตะกร้าหมดแล้ว กรุณาแก้ไขตัวเลือกก่อนส่งออเดอร์",
+    cartSizeSoldOutHint: "ขนาดที่เลือกหมดแล้ว กรุณากดแก้ไขตัวเลือกเพื่อเปลี่ยนขนาด",
+    menuSoldOutSizesTag: ({ count }) => `ขนาดหมด ${count} แบบ`,
     fieldHasNoodleCheckbox: "มีตัวเลือกชนิดเส้น",
     fieldNoodleAvailSubLabel: "เลือกเส้นที่มีสำหรับเมนูนี้",
     menuSoldOutNoodlesTag: ({ count }) => `เส้นหมด ${count} ชนิด`,
@@ -1127,7 +1133,12 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "Customization Options",
     fieldHasSizeCheckbox: "Enable size selection (Regular / Special / Jumbo)",
-    fieldSizePricesSubLabel: "Price per size (THB)",
+    fieldSizePricesSubLabel: "Sizes & prices (THB)",
+    sizeAvailCount: ({ available, total }) => `${available}/${total} available`,
+    allSizesSoldOutWarn: "All sizes are currently sold out",
+    toastSizeUnavailableInCart: "Some selected sizes in your cart are sold out. Please edit options first.",
+    cartSizeSoldOutHint: "Selected size is sold out — please edit options",
+    menuSoldOutSizesTag: ({ count }) => `${count} size(s) sold out`,
     fieldHasNoodleCheckbox: "Enable noodle type selection",
     fieldNoodleAvailSubLabel: "Available noodles for this dish",
     menuSoldOutNoodlesTag: ({ count }) => `${count} noodle(s) sold out`,
@@ -1750,7 +1761,12 @@ const MESSAGES = {
 
     fieldMenuOptionsLegend: "菜品可选配置",
     fieldHasSizeCheckbox: "启用分量选择（普通 / 加量 / 超大份）",
-    fieldSizePricesSubLabel: "按分量设置价格（泰铢）",
+    fieldSizePricesSubLabel: "设置分量与价格（泰铢）",
+    sizeAvailCount: ({ available, total }) => `可售 ${available}/${total} 种`,
+    allSizesSoldOutWarn: "所有分量暂时售罄",
+    toastSizeUnavailableInCart: "购物车中部分分量已售罄，请先修改选项后再提交",
+    cartSizeSoldOutHint: "所选分量已售罄，请点击修改选项更换",
+    menuSoldOutSizesTag: ({ count }) => `${count}种分量售罄`,
     fieldHasNoodleCheckbox: "启用面条种类选择",
     fieldNoodleAvailSubLabel: "此菜品可选面条",
     menuSoldOutNoodlesTag: ({ count }) => `${count}种面条售罄`,

@@ -24,7 +24,7 @@ function openItemDraft(state, itemId, mode) {
     itemId: item.id,
     qty: 1,
     takeaway: false,
-    size: supportsSize(item) ? "regular" : null,
+    size: supportsSize(item) ? getDefaultSizeForItem(item) : null,
     noodle: supportsNoodle(item) ? getDefaultNoodleForItem(item) : null,
     meat: supportsMeat(item) ? "pork" : null,
     options: [],
@@ -38,6 +38,9 @@ function editCartLineDraft(state, lineId, mode) {
   const line = targetCart.find(entry => entry.lineId === lineId);
   if (!line) return;
   const item = state.menu.find(entry => entry.id === line.itemId);
+  const size = item && supportsSize(item)
+    ? (line.size && isSizeAvailableForItem(item, line.size) ? line.size : getDefaultSizeForItem(item))
+    : null;
   const noodle = item && supportsNoodle(item)
     ? (line.noodle && isNoodleAvailableForItem(item, line.noodle) ? line.noodle : getDefaultNoodleForItem(item))
     : null;
@@ -50,7 +53,7 @@ function editCartLineDraft(state, lineId, mode) {
     itemId: line.itemId,
     qty: line.qty,
     takeaway: Boolean(line.takeaway),
-    size: line.size || null,
+    size,
     noodle,
     meat,
     options: [...(line.options || [])],
@@ -597,6 +600,11 @@ const actionHandlers = {
       showToast(t("toastNoodleUnavailableInCart"));
       return;
     }
+    if (chosen.some(line => line.sizeUnavailable)) {
+      if (dialog.open) staffCartModal(state);
+      showToast(t("toastSizeUnavailableInCart"));
+      return;
+    }
     if (!chosen.length) return;
     const targetTable = ui.staffOrderTable;
     const items = buildOrderItems(chosen);
@@ -668,6 +676,8 @@ const actionHandlers = {
   },
   "draft-size": ({ state, value }) => {
     if (!ui.draftItem || !sizeMap[value]) return;
+    const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
+    if (!item || !isSizeAvailableForItem(item, value)) return;
     preserveDialogScroll(() => {
       ui.draftItem.size = value;
       itemModal(state);
@@ -720,12 +730,16 @@ const actionHandlers = {
       showToast(t("allNoodlesSoldOutWarn"));
       return;
     }
+    if (supportsSize(item) && (!draft.size || !isSizeAvailableForItem(item, draft.size))) {
+      showToast(t("allSizesSoldOutWarn"));
+      return;
+    }
 
     const normalized = {
       itemId: item.id,
       qty: draft.qty,
       takeaway: Boolean(draft.takeaway),
-      size: supportsSize(item) ? (draft.size || "regular") : null,
+      size: supportsSize(item) ? draft.size : null,
       noodle: supportsNoodle(item) ? draft.noodle : null,
       meat: supportsMeat(item) ? (draft.meat && meatMap[draft.meat] ? draft.meat : "pork") : null,
       options: [...draft.options].sort(),
@@ -816,6 +830,11 @@ const actionHandlers = {
     if (chosen.some(line => line.noodleUnavailable)) {
       cartModal(state);
       showToast(t("toastNoodleUnavailableInCart"));
+      return;
+    }
+    if (chosen.some(line => line.sizeUnavailable)) {
+      cartModal(state);
+      showToast(t("toastSizeUnavailableInCart"));
       return;
     }
     if (!chosen.length) {

@@ -128,18 +128,31 @@ function editModal(item) {
   const showSizeFlag = item ? supportsSize(item) : true;
   const hasCustomSizePrices = Boolean(item && normalizeSizePrices(item.sizePrices, item.price));
   const resolvedSizePrices = item ? getItemSizePrices(item) : { regular: "", special: "", jumbo: "" };
+  const disabledSizeSet = new Set(getItemDisabledSizes(item));
+  const availSizeCount = sizeOptions.length - disabledSizeSet.size;
   const sizeSubHtml = `<div class="size-sub-options" id="menu-size-sub" ${showSizeFlag ? "" : "hidden"}>
     <div class="noodle-sub-head">
       <span>${t("fieldSizePricesSubLabel")}</span>
+      <small id="menu-size-sub-count" class="noodle-stock-count ${availSizeCount === 0 ? "is-empty" : ""}">${t("sizeAvailCount", { available: availSizeCount, total: sizeOptions.length })}</small>
     </div>
     <div class="size-sub-grid">
       ${sizeOptions.map(opt => {
         const val = resolvedSizePrices[opt.id];
+        const isAvail = !disabledSizeSet.has(opt.id);
         const touchedAttr = hasCustomSizePrices && opt.id !== "regular" ? 'data-touched="1"' : "";
-        return `<label class="size-sub-field">
-          <span>${tSize(opt.id)}</span>
-          <input name="sizePrice_${opt.id}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${val === "" ? "" : val}" placeholder="${opt.extra ? "+" + opt.extra : "0"}" ${touchedAttr}>
-        </label>`;
+        return `<div class="size-sub-card ${isAvail ? "is-available" : "is-unavailable"}">
+          <label class="size-sub-toggle">
+            <input type="checkbox" name="enabledSize" value="${opt.id}" ${isAvail ? "checked" : ""}>
+            <span class="noodle-stock-name">${tSize(opt.id)}</span>
+            <span class="noodle-stock-state">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="noodle-stock-label" aria-hidden="true">${isAvail ? t("noodleAvailOn") : t("noodleAvailOff")}</span>
+            </span>
+          </label>
+          <div class="size-sub-price">
+            <input name="sizePrice_${opt.id}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${val === "" ? "" : val}" placeholder="${opt.extra ? "+" + opt.extra : "0"}" aria-label="${escapeHtml(tSize(opt.id))}" ${touchedAttr}>
+          </div>
+        </div>`;
       }).join("")}
     </div>
   </div>`;
@@ -254,11 +267,18 @@ function itemModal(state) {
   if (showNoodle && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
     draft.noodle = getDefaultNoodleForItem(item);
   }
+  if (showSize && (!draft.size || !isSizeAvailableForItem(item, draft.size))) {
+    draft.size = getDefaultSizeForItem(item);
+  }
   if (showMeat && (!draft.meat || !meatMap[draft.meat])) {
     draft.meat = "pork";
   }
   const allNoodlesSoldOut = showNoodle && getAvailableNoodlesForItem(item).length === 0;
-  const unitPrice = lineUnitPrice(item, showSize ? draft.size : null);
+  const allSizesSoldOut = showSize && getAvailableSizesForItem(item).length === 0;
+  const canConfirm = !allNoodlesSoldOut && !allSizesSoldOut;
+  const defaultAvailSize = showSize ? getDefaultSizeForItem(item) : null;
+  const startPrice = defaultAvailSize ? lineUnitPrice(item, defaultAvailSize) : item.price;
+  const unitPrice = lineUnitPrice(item, showSize && draft.size ? draft.size : null);
   const totalPrice = roundMoney(unitPrice * draft.qty);
 
   modal(escapeHtml(itemName(item)), `
@@ -267,7 +287,7 @@ function itemModal(state) {
         ${photo(item, "item-modal-photo")}
         <div class="item-modal-meta">
           <p>${escapeHtml(itemDesc(item))}</p>
-          <strong>${t("startingFrom", { price: money(item.price) })}</strong>
+          <strong>${t("startingFrom", { price: money(startPrice) })}</strong>
         </div>
       </div>
 
@@ -304,13 +324,21 @@ function itemModal(state) {
         <div class="opt-section-head"><strong>${t("chooseSizeTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
         <div class="size-grid" role="radiogroup" aria-label="${escapeHtml(t("chooseSizeAria"))}">
           ${sizeOptions.map(opt => {
+            const avail = isSizeAvailableForItem(item, opt.id);
+            const selected = avail && draft.size === opt.id;
             const sPrice = lineUnitPrice(item, opt.id);
-            return `<button type="button" class="size-card ${draft.size === opt.id ? "is-selected" : ""}" data-action="draft-size" data-value="${opt.id}" role="radio" aria-checked="${draft.size === opt.id}">
-              <strong>${tSize(opt.id)}</strong>
-              <span>${money(sPrice)}</span>
-            </button>`;
+            return avail
+              ? `<button type="button" class="size-card ${selected ? "is-selected" : ""}" data-action="draft-size" data-value="${opt.id}" role="radio" aria-checked="${selected}">
+                  <strong>${tSize(opt.id)}</strong>
+                  <span>${money(sPrice)}</span>
+                </button>`
+              : `<button type="button" class="size-card is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false">
+                  <strong>${tSize(opt.id)}</strong>
+                  <em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em>
+                </button>`;
           }).join("")}
         </div>
+        ${allSizesSoldOut ? `<div class="opt-soldout-alert" role="alert">${icon("alert")}<span>${t("allSizesSoldOutWarn")}</span></div>` : ""}
       </div>` : ""}
 
       <label class="field cart-note">${t("noteFieldLabel")} <span>${t("optionalLabel")}</span><textarea rows="2" maxlength="120" id="draft-note" placeholder="${escapeHtml(t("notePlaceholder"))}">${escapeHtml(draft.note)}</textarea></label>
@@ -321,7 +349,7 @@ function itemModal(state) {
         <strong>${draft.qty}</strong>
         <button type="button" data-action="draft-plus" aria-label="${escapeHtml(t("increaseQtyAria"))}">${icon("plus")}</button>
       </div>
-      <button type="button" class="button primary item-add-btn" data-action="draft-confirm" ${allNoodlesSoldOut ? "disabled" : ""}>
+      <button type="button" class="button primary item-add-btn" data-action="draft-confirm" ${canConfirm ? "" : "disabled"}>
         <span>${draft.lineId ? t("updateCartBtn") : t("addToCartBtn")}</span>
         <strong>${money(totalPrice)}</strong>
       </button>

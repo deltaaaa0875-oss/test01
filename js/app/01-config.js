@@ -140,12 +140,40 @@ function getItemSizePrices(item) {
   };
 }
 
+function normalizeDisabledSizes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const id = String(entry || "").trim();
+    if (sizeMap[id] && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+function getItemDisabledSizes(item) {
+  return normalizeDisabledSizes(item?.disabledSizes);
+}
+function isSizeAvailableForItem(item, sizeId) {
+  return Boolean(sizeMap[sizeId]) && !getItemDisabledSizes(item).includes(sizeId);
+}
+function getAvailableSizesForItem(item) {
+  const disabled = new Set(getItemDisabledSizes(item));
+  return sizeOptions.filter(opt => !disabled.has(opt.id));
+}
+function getDefaultSizeForItem(item) {
+  return getAvailableSizesForItem(item)[0]?.id || null;
+}
+
 const noodleOptions = [
   { id: "sen-lek", label: "เส้นเล็ก" },
   { id: "sen-mee", label: "เส้นหมี่" },
   { id: "bamee", label: "บะหมี่" },
   { id: "sen-yai", label: "เส้นใหญ่" },
-  { id: "woonsen", label: "วุ้นเส้น" }
+  { id: "woonsen", label: "วุ้นเส้น" },
+  { id: "gaolao", label: "เกาเหลา" }
 ];
 const noodleMap = Object.fromEntries(noodleOptions.map(opt => [opt.id, opt]));
 

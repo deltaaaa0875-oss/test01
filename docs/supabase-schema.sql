@@ -60,6 +60,7 @@ create table if not exists public.pos_menu_items (
   has_noodle boolean not null default false,
   has_meat boolean not null default false,
   disabled_noodles jsonb not null default '[]'::jsonb,
+  disabled_sizes jsonb not null default '[]'::jsonb,
   size_prices jsonb,
   i18n jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
@@ -71,6 +72,9 @@ alter table public.pos_menu_items
 
 alter table public.pos_menu_items
   add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
+
+alter table public.pos_menu_items
+  add column if not exists disabled_sizes jsonb not null default '[]'::jsonb;
 
 alter table public.pos_menu_items
   add column if not exists size_prices jsonb;
@@ -484,6 +488,12 @@ begin
         v_size := 'regular';
       end if;
 
+      if (jsonb_typeof(v_menu.disabled_sizes) = 'array' and v_menu.disabled_sizes ? v_size)
+         or (jsonb_typeof(v_menu.i18n->'_disabledSizes') = 'array' and (v_menu.i18n->'_disabledSizes') ? v_size) then
+        raise exception 'Size "%" is currently sold out for this item', v_size
+          using errcode = 'P0002';
+      end if;
+
       v_size_extra := case v_size
         when 'special' then 15::numeric
         when 'jumbo' then 30::numeric
@@ -505,7 +515,7 @@ begin
     -- Sanitize noodle choice (only when menu.has_noodle = true)
     if v_menu.has_noodle then
       v_raw_noodle := lower(btrim(coalesce(v_item->>'noodle', '')));
-      if v_raw_noodle in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen') then
+      if v_raw_noodle in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then
         v_noodle := v_raw_noodle;
       else
         v_noodle := 'sen-lek';
@@ -536,6 +546,8 @@ begin
           if v_raw_meat = '' then
             v_raw_meat := substring(lower(v_opt_text) from 6);
           end if;
+        elsif lower(v_opt_text) = 'noodle:gaolao' then
+          null;
         else
           v_options := v_options || jsonb_build_array(to_jsonb(v_opt_text));
         end if;

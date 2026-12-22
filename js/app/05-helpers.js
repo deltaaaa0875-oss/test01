@@ -198,7 +198,11 @@ function resolveCart(state, list) {
     .map(line => {
       const item = state.menu.find(entry => entry.id === line.itemId && entry.available);
       if (!item) return null;
-      const size = supportsSize(item) ? (line.size && sizeMap[line.size] ? line.size : "regular") : null;
+      const needSize = supportsSize(item);
+      const size = needSize
+        ? (line.size && sizeMap[line.size] ? line.size : getDefaultSizeForItem(item))
+        : null;
+      const sizeUnavailable = Boolean(needSize && (!size || !isSizeAvailableForItem(item, size)));
       const needNoodle = supportsNoodle(item);
       const noodle = needNoodle
         ? (line.noodle && noodleMap[line.noodle] ? line.noodle : getDefaultNoodleForItem(item))
@@ -213,6 +217,7 @@ function resolveCart(state, list) {
         qty: line.qty,
         takeaway: Boolean(line.takeaway),
         size,
+        sizeUnavailable,
         noodle,
         noodleUnavailable,
         meat,

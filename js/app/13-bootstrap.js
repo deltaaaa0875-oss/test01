@@ -141,6 +141,8 @@ function handleMenuFormSubmit(event) {
 
   const enabledNoodleSet = new Set(form.getAll("enabledNoodle").map(v => String(v || "").trim()));
   const disabledNoodles = noodleOptions.filter(opt => !enabledNoodleSet.has(opt.id)).map(opt => opt.id);
+  const enabledSizeSet = new Set(form.getAll("enabledSize").map(v => String(v || "").trim()));
+  const disabledSizes = sizeOptions.filter(opt => !enabledSizeSet.has(opt.id)).map(opt => opt.id);
 
   let finalPrice = price;
   let sizePrices = null;
@@ -181,6 +183,7 @@ function handleMenuFormSubmit(event) {
     hasNoodle: form.has("hasNoodle"),
     hasMeat: form.has("hasMeat"),
     disabledNoodles,
+    disabledSizes,
     available: form.has("available")
   };
   if (sizePrices) {
@@ -784,6 +787,23 @@ async function handleChange(event) {
     if (sub) sub.hidden = !target.checked;
     return;
   }
+  if (target.name === "enabledSize" && target.closest?.("#menu-form")) {
+    const card = target.closest(".size-sub-card");
+    if (card) {
+      card.classList.toggle("is-available", target.checked);
+      card.classList.toggle("is-unavailable", !target.checked);
+      const label = card.querySelector(".noodle-stock-label");
+      if (label) label.textContent = target.checked ? t("noodleAvailOn") : t("noodleAvailOff");
+    }
+    const menuForm = target.closest("#menu-form");
+    const countEl = dialog.querySelector("#menu-size-sub-count");
+    if (menuForm && countEl) {
+      const avail = menuForm.querySelectorAll('input[name="enabledSize"]:checked').length;
+      countEl.textContent = t("sizeAvailCount", { available: avail, total: sizeOptions.length });
+      countEl.classList.toggle("is-empty", avail === 0);
+    }
+    return;
+  }
   if (target.name === "enabledNoodle" && target.closest?.("#menu-form")) {
     const chip = target.closest(".noodle-sub-chip");
     if (chip) {
@@ -919,6 +939,9 @@ function handleExternalStateSync(nextState) {
     } else if (chosen.some(line => line.noodleUnavailable)) {
       cartModal(state);
       showToast(t("toastNoodleUnavailableInCart"));
+    } else if (chosen.some(line => line.sizeUnavailable)) {
+      cartModal(state);
+      showToast(t("toastSizeUnavailableInCart"));
     }
   } else if (customerTable && dialog.querySelector(".customer-order-list")) {
     myOrders(state);

@@ -478,6 +478,8 @@ small { font-size: .8125rem; }
 .opt-badge.opt-meat.is-pork { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
 .opt-badge.opt-meat.is-beef { background: #fef2f2; color: #991b1b; border-color: #fca5a5; }
 .opt-badge.opt-size { background: #f3f4f6; color: #374151; border-color: #d1d5db; }
+.opt-badge.opt-size.is-unavailable,
+.opt-badge.opt-special.is-unavailable { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; text-decoration: line-through; }
 .opt-badge.opt-nospicy { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .opt-badge.opt-spicy { background: #dc2626; color: #ffffff; border-color: #b91c1c; }
 .opt-badge.opt-noveg { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
@@ -1067,6 +1069,16 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .size-card.is-selected { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 2px rgba(194, 59, 34, 0.12); }
 .size-card.is-selected strong { color: var(--brand); }
 .size-card.is-selected span { color: var(--brand); font-weight: 650; }
+.size-card.is-unavailable {
+  background: #f9fafb;
+  border-color: #d1d5db;
+  border-style: dashed;
+  color: #6b7280;
+  cursor: not-allowed;
+  opacity: .78;
+}
+.size-card.is-unavailable:hover { border-color: #d1d5db; background: #f9fafb; }
+.size-card.is-unavailable strong { text-decoration: line-through; color: #6b7280; }
 .item-modal-footer { display: flex; align-items: center; gap: 10px; }
 .item-add-btn { flex: 1; justify-content: space-between; min-height: 46px; padding: 9px 14px; font-variant-numeric: tabular-nums; }
 .cart-entry-actions { display: flex; gap: 8px; }
@@ -1672,35 +1684,64 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .size-sub-options[hidden] { display: none; }
 .size-sub-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 8px;
 }
-.size-sub-field {
+.size-sub-card {
   display: grid;
-  gap: 4px;
-  font-size: .8rem;
-  font-weight: 700;
-  color: var(--muted);
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--paper);
+  transition: border-color .14s, background .14s;
 }
-.size-sub-field input {
+.size-sub-card.is-available { border-color: #a7f3d0; background: #f0fdf4; }
+.size-sub-card.is-available .switch-track { background: #059669; }
+.size-sub-card.is-available .switch-track::after { transform: translateX(16px); }
+.size-sub-card.is-available .noodle-stock-label { color: #047857; }
+.size-sub-card.is-unavailable { border-color: #fecaca; background: #fef2f2; color: #6b7280; }
+.size-sub-card.is-unavailable .noodle-stock-name { text-decoration: line-through; }
+.size-sub-card.is-unavailable .noodle-stock-label { color: #b91c1c; }
+.size-sub-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  font-size: .84rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+.size-sub-toggle > input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.size-sub-toggle:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+.size-sub-price input {
   width: 100%;
-  min-height: 40px;
-  padding: 6px 9px;
+  min-height: 36px;
+  padding: 5px 9px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
-  font-size: .9375rem;
+  font-size: .9rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.size-sub-field input:focus {
+.size-sub-card.is-unavailable .size-sub-price input {
+  opacity: .72;
+}
+.size-sub-price input:focus {
   outline: none;
   border-color: var(--brand);
   box-shadow: 0 0 0 3px rgba(194, 59, 34, 0.14);
-}
-@media (max-width: 420px) {
-  .size-sub-grid { grid-template-columns: 1fr; }
 }
 .noodle-sub-options {
   display: grid;

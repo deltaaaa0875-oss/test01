@@ -14,17 +14,22 @@ const seedMenu = [
 
 function normalizeOrderItemMeat(item) {
   let meat = item?.meat && meatMap[item.meat] ? item.meat : null;
+  let noodleOverride = null;
   const rawOptions = Array.isArray(item?.options) ? item.options : [];
   const options = [];
   for (const opt of rawOptions) {
-    const match = typeof opt === "string" ? opt.trim().match(/^meat:(pork|beef)$/i) : null;
-    if (match) {
-      if (!meat) meat = match[1].toLowerCase();
+    const trimmed = typeof opt === "string" ? opt.trim() : "";
+    const matchMeat = trimmed ? trimmed.match(/^meat:(pork|beef)$/i) : null;
+    const matchNoodle = trimmed ? trimmed.match(/^noodle:(gaolao)$/i) : null;
+    if (matchMeat) {
+      if (!meat) meat = matchMeat[1].toLowerCase();
+    } else if (matchNoodle) {
+      noodleOverride = matchNoodle[1].toLowerCase();
     } else {
       options.push(opt);
     }
   }
-  return { meat, options };
+  return { meat, noodleOverride, options };
 }
 
 function defaultArchivedSummary() {
@@ -153,6 +158,7 @@ function validateAndMigrateState(raw) {
       base.hasNoodle = typeof entry.hasNoodle === "boolean" ? entry.hasNoodle : inferDefaultHasNoodle(base);
       base.hasMeat = typeof entry.hasMeat === "boolean" ? entry.hasMeat : inferDefaultHasMeat(base);
       base.disabledNoodles = normalizeDisabledNoodles(entry.disabledNoodles);
+      base.disabledSizes = normalizeDisabledSizes(entry.disabledSizes);
       const normalizedSizePrices = base.hasSize ? normalizeSizePrices(entry.sizePrices, price) : null;
       if (normalizedSizePrices) {
         base.sizePrices = normalizedSizePrices;
@@ -182,13 +188,14 @@ function validateAndMigrateState(raw) {
       const items = (Array.isArray(order.items) ? order.items : [])
         .filter(item => item && typeof item === "object")
         .map(item => {
-          const { meat, options } = normalizeOrderItemMeat(item);
+          const { meat, noodleOverride, options } = normalizeOrderItemMeat(item);
           return {
             ...item,
             name: String(item.name || ""),
             price: Math.max(0, safeMoneyRound(item.price)),
             qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
             takeaway: Boolean(item.takeaway),
+            ...(noodleOverride ? { noodle: noodleOverride } : {}),
             meat,
             options,
             note: String(item.note || "")

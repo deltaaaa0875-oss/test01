@@ -407,8 +407,12 @@ function menuResults(state) {
   const rows = items.map(item => {
     const displayName = itemName(item);
     const disabledNoodleCount = supportsNoodle(item) ? getItemDisabledNoodles(item).length : 0;
-    const noodleNote = disabledNoodleCount > 0
-      ? ` <span class="menu-soldout-note">· ${t("menuSoldOutNoodlesTag", { count: disabledNoodleCount })}</span>`
+    const disabledSizeCount = supportsSize(item) ? getItemDisabledSizes(item).length : 0;
+    const notes = [];
+    if (disabledNoodleCount > 0) notes.push(t("menuSoldOutNoodlesTag", { count: disabledNoodleCount }));
+    if (disabledSizeCount > 0) notes.push(t("menuSoldOutSizesTag", { count: disabledSizeCount }));
+    const noodleNote = notes.length > 0
+      ? ` <span class="menu-soldout-note">· ${notes.join(" · ")}</span>`
       : "";
     return `<div class="menu-row">
       <div class="menu-name">
