@@ -131,9 +131,9 @@ function renderNoodleSubItem({ id, label, isAvail, custom }) {
     ? `<input type="hidden" name="customNoodleId" value="${safeId}"><input type="hidden" name="customNoodleLabel_${safeId}" value="${safeLabel}">`
     : "";
   const removeBtn = `<button type="button" class="custom-opt-remove" data-action="remove-noodle-opt" data-value="${safeId}" aria-label="${escapeHtml(t("removeCustomOptAria", { name: label }))}">${icon("close")}</button>`;
-  return `<div class="noodle-sub-item${custom ? " is-custom-opt" : ""}" data-noodle-id="${safeId}">
+  return `<div class="noodle-sub-item ${isAvail ? "is-available" : "is-unavailable"}${custom ? " is-custom-opt" : ""}" data-noodle-id="${safeId}">
     ${hiddenInputs}
-    <label class="noodle-sub-chip ${isAvail ? "is-available" : "is-unavailable"}">
+    <label class="noodle-sub-toggle">
       <input type="checkbox" name="enabledNoodle" value="${safeId}" ${isAvail ? "checked" : ""}>
       <span class="noodle-stock-name">${safeLabel}</span>
       <span class="noodle-stock-state">

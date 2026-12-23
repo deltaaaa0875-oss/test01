@@ -1770,35 +1770,56 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .noodle-sub-head > span { font-size: .8125rem; font-weight: 700; color: var(--ink); }
 .noodle-sub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(176px, 100%), 1fr));
   gap: 8px;
 }
 .noodle-sub-item {
   display: flex;
-  align-items: stretch;
-  gap: 4px;
   min-width: 0;
-}
-.noodle-sub-chip {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   min-height: 44px;
-  padding: 7px 10px;
+  padding-inline-end: 4px;
   border-radius: 10px;
   border: 1.5px solid var(--line-strong);
   background: var(--paper);
   color: var(--ink);
   font-size: .84rem;
   font-weight: 700;
-  cursor: pointer;
-  user-select: none;
   transition: border-color .14s, background .14s;
 }
+.noodle-sub-toggle {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 4px 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.noodle-sub-toggle .noodle-stock-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.noodle-sub-toggle .noodle-stock-state { gap: 4px; }
+.noodle-sub-toggle .noodle-stock-label { min-width: 0; }
+.noodle-sub-toggle > input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.noodle-sub-toggle:focus-within { outline: 2px solid var(--brand); outline-offset: -2px; }
+.noodle-sub-item.is-available { border-color: #a7f3d0; background: #f0fdf4; }
+.noodle-sub-item.is-available .switch-track { background: #059669; }
+.noodle-sub-item.is-available .switch-track::after { transform: translateX(16px); }
+.noodle-sub-item.is-available .noodle-stock-label { color: #047857; }
+.noodle-sub-item.is-unavailable { border-color: #fecaca; background: #fef2f2; color: #6b7280; }
+.noodle-sub-item.is-unavailable .noodle-stock-name { text-decoration: line-through; }
+.noodle-sub-item.is-unavailable .noodle-stock-label { color: #b91c1c; }
 .custom-opt-remove {
   display: inline-flex;
   align-items: center;
@@ -1816,6 +1837,19 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 }
 .custom-opt-remove:hover { background: var(--danger-bg); border-color: #f87171; }
 .custom-opt-remove svg { width: 14px; height: 14px; }
+.noodle-sub-item > .custom-opt-remove {
+  align-self: center;
+  width: 32px;
+  min-height: 32px;
+  border-color: transparent;
+  background: transparent;
+}
+.noodle-sub-item > .custom-opt-remove:hover,
+.noodle-sub-item > .custom-opt-remove:focus-visible {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+}
+.noodle-sub-item > .custom-opt-remove:focus-visible { outline-offset: -2px; }
 .restore-opts-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1891,21 +1925,6 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
     width: 100%;
   }
 }
-.noodle-sub-chip > input[type="checkbox"] {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-.noodle-sub-chip:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
-.noodle-sub-chip.is-available { border-color: #a7f3d0; background: #f0fdf4; }
-.noodle-sub-chip.is-available .switch-track { background: #059669; }
-.noodle-sub-chip.is-available .switch-track::after { transform: translateX(16px); }
-.noodle-sub-chip.is-available .noodle-stock-label { color: #047857; }
-.noodle-sub-chip.is-unavailable { border-color: #fecaca; background: #fef2f2; color: #6b7280; }
-.noodle-sub-chip.is-unavailable .noodle-stock-name { text-decoration: line-through; }
-.noodle-sub-chip.is-unavailable .noodle-stock-label { color: #b91c1c; }
 .menu-soldout-note { color: #b91c1c; font-weight: 650; }
 
 .archived-summary-banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 14px; background: var(--surface-subtle); }

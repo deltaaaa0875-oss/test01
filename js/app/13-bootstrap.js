@@ -864,7 +864,7 @@ async function handleChange(event) {
     return;
   }
   if (target.name === "enabledNoodle" && target.closest?.("#menu-form")) {
-    const chip = target.closest(".noodle-sub-chip");
+    const chip = target.closest(".noodle-sub-item");
     if (chip) {
       chip.classList.toggle("is-available", target.checked);
       chip.classList.toggle("is-unavailable", !target.checked);
