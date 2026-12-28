@@ -107,11 +107,12 @@ function initialState() {
   const multiNoodleCategories = Array.isArray(siteCfg.multiNoodleCategories)
     ? normalizeMultiNoodleCategories(siteCfg.multiNoodleCategories, initialCategories)
     : inferDefaultMultiNoodleCategories(menu, initialCategories);
+  const defaultNoodlePreset = normalizeDefaultNoodlePreset(siteCfg.defaultNoodlePreset);
 
   if (siteCfg.productionMode === true) {
     return {
       schemaVersion: SCHEMA_VERSION,
-      settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, staffPinHash: "" },
+      settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, defaultNoodlePreset, staffPinHash: "" },
       menu,
       orders: [],
       archivedSummary: defaultArchivedSummary(),
@@ -132,7 +133,7 @@ function initialState() {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, staffPinHash: "" },
+    settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, defaultNoodlePreset, staffPinHash: "" },
     menu,
     orders: [
       {
@@ -311,10 +312,11 @@ function validateAndMigrateState(raw) {
   const multiNoodleCategories = Array.isArray(raw.settings?.multiNoodleCategories)
     ? normalizeMultiNoodleCategories(raw.settings.multiNoodleCategories, activeCategories)
     : inferDefaultMultiNoodleCategories(menu, activeCategories);
+  const defaultNoodlePreset = normalizeDefaultNoodlePreset(raw.settings?.defaultNoodlePreset);
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount, disabledNoodles, categories: activeCategories, multiNoodleCategories, staffPinHash },
+    settings: { tableCount, disabledNoodles, categories: activeCategories, multiNoodleCategories, defaultNoodlePreset, staffPinHash },
     menu,
     orders,
     archivedSummary,
@@ -716,6 +718,7 @@ function collectAllSettings(state = readState(), { includeSecrets = false, inclu
     disabledNoodles: getDisabledNoodles(state),
     categories: getCategories(state),
     multiNoodleCategories: getMultiNoodleCategories(state),
+    defaultNoodlePreset: getDefaultNoodlePreset(state),
     staffPinHash: getActivePinHash(),
     cloudinary: {
       cloudName: cloudCfg.cloudName,
@@ -790,6 +793,12 @@ function applyImportedSettings(rawConfig, state = readState(), { preserveExistin
     const cleanMulti = normalizeMultiNoodleCategories(src.multiNoodleCategories, getCategories(target));
     target.settings = { ...(target.settings || {}), multiNoodleCategories: cleanMulti };
     appliedKeys.push("multiNoodleCategories");
+  }
+
+  if (src.defaultNoodlePreset && typeof src.defaultNoodlePreset === "object" && !Array.isArray(src.defaultNoodlePreset)) {
+    const cleanPreset = normalizeDefaultNoodlePreset(src.defaultNoodlePreset);
+    target.settings = { ...(target.settings || {}), defaultNoodlePreset: cleanPreset };
+    appliedKeys.push("defaultNoodlePreset");
   }
 
   if (typeof src.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(src.staffPinHash.trim())) {
@@ -885,6 +894,7 @@ function resetLocalSettingOverrides(state = readState()) {
     disabledNoodles: normalizeDisabledNoodles(siteCfg.disabledNoodles),
     categories: resetCategories,
     multiNoodleCategories: resetMultiNoodleCategories,
+    defaultNoodlePreset: normalizeDefaultNoodlePreset(siteCfg.defaultNoodlePreset),
     staffPinHash: ""
   };
   saveState(target);

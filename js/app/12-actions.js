@@ -250,6 +250,22 @@ function getHiddenIdsFromForm(menuForm, type) {
   return type === "size" ? normalizeHiddenSizes(raw) : normalizeHiddenNoodles(raw);
 }
 
+function readNoodleConfigFromMenuForm(menuForm) {
+  const form = new FormData(menuForm);
+  const hiddenNoodles = normalizeHiddenNoodles(form.getAll("hiddenNoodle"));
+  const hiddenNoodleSet = new Set(hiddenNoodles);
+  const customNoodleRaw = form.getAll("customNoodleId").map(rawId => {
+    const id = String(rawId || "").trim();
+    const label = String(form.get("customNoodleLabel_" + id) || "").trim();
+    return { id, label };
+  });
+  const customNoodles = normalizeCustomNoodles(customNoodleRaw);
+  const enabledNoodleSet = new Set(form.getAll("enabledNoodle").map(v => String(v || "").trim()));
+  const allNoodleIds = [...noodleOptions.filter(opt => !hiddenNoodleSet.has(opt.id)).map(opt => opt.id), ...customNoodles.map(c => c.id)];
+  const disabledNoodles = normalizeDisabledNoodles(allNoodleIds.filter(id => !enabledNoodleSet.has(id)), customNoodles);
+  return { hiddenNoodles, customNoodles, disabledNoodles };
+}
+
 function updateMenuOptionCounts(menuForm) {
   if (!menuForm) return;
   const sizeCountEl = menuForm.querySelector("#menu-size-sub-count") || dialog.querySelector("#menu-size-sub-count");
@@ -694,6 +710,38 @@ const actionHandlers = {
       custom: false
     }));
     updateMenuOptionCounts(menuForm);
+  },
+  "save-default-noodle-preset": ({ state }) => {
+    const menuForm = dialog.querySelector("#menu-form");
+    if (!menuForm) return;
+    const preset = readNoodleConfigFromMenuForm(menuForm);
+    state.settings = {
+      ...(state.settings || {}),
+      defaultNoodlePreset: preset
+    };
+    const saved = saveState(state);
+    storageAvailable = saved;
+    const applyBtn = menuForm.querySelector("#apply-default-noodle-preset-btn");
+    if (applyBtn) applyBtn.hidden = false;
+    showToast(saved ? t("toastSavedDefaultNoodlePreset") : t("toastSavedDefaultNoodlePreset") + t("sessionOnlySuffix"));
+  },
+  "apply-default-noodle-preset": ({ state }) => {
+    const menuForm = dialog.querySelector("#menu-form");
+    const grid = menuForm?.querySelector("#menu-noodle-sub-grid");
+    if (!menuForm || !grid) return;
+    const preset = getDefaultNoodlePreset(state);
+    if (!preset) return;
+    const allOpts = getItemNoodleOptions(preset);
+    const disabledSet = new Set(getItemDisabledNoodles(preset));
+    grid.innerHTML = allOpts.map(opt => renderNoodleSubItem({
+      id: opt.id,
+      label: opt.custom ? opt.label : tNoodle(opt.id),
+      isAvail: !disabledSet.has(opt.id),
+      custom: opt.custom
+    })).join("");
+    syncRestoreBar(menuForm, "noodle", preset.hiddenNoodles);
+    updateMenuOptionCounts(menuForm);
+    showToast(t("toastAppliedDefaultNoodlePreset"));
   },
 
   // === Sales History Filters, Period Navigation & Pagination ===

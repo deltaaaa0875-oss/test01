@@ -138,18 +138,7 @@ function handleMenuFormSubmit(event) {
   const imageUrl = isValidImageUrl(rawImageUrl) ? rawImageUrl : null;
   const image = null;
 
-  const hiddenNoodles = normalizeHiddenNoodles(form.getAll("hiddenNoodle"));
-  const hiddenNoodleSet = new Set(hiddenNoodles);
-  const customNoodleRaw = form.getAll("customNoodleId").map(rawId => {
-    const id = String(rawId || "").trim();
-    const label = String(form.get("customNoodleLabel_" + id) || "").trim();
-    return { id, label };
-  });
-  const customNoodles = normalizeCustomNoodles(customNoodleRaw);
-
-  const enabledNoodleSet = new Set(form.getAll("enabledNoodle").map(v => String(v || "").trim()));
-  const allNoodleIds = [...noodleOptions.filter(opt => !hiddenNoodleSet.has(opt.id)).map(opt => opt.id), ...customNoodles.map(c => c.id)];
-  const disabledNoodles = normalizeDisabledNoodles(allNoodleIds.filter(id => !enabledNoodleSet.has(id)), customNoodles);
+  const { hiddenNoodles, customNoodles, disabledNoodles } = readNoodleConfigFromMenuForm(event.target);
 
   const hiddenSizes = normalizeHiddenSizes(form.getAll("hiddenSize"));
   const hiddenSizeSet = new Set(hiddenSizes);

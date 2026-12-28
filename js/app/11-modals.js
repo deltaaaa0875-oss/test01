@@ -230,12 +230,15 @@ function editModal(item) {
     </div>
   </div>`;
 
+  const currentState = readState();
+  const savedNoodlePreset = getDefaultNoodlePreset(currentState);
   const showNoodleFlag = Boolean(item && supportsNoodle(item));
-  const hiddenNoodles = item ? getItemHiddenNoodles(item) : [];
-  const allNoodleOpts = item
-    ? getItemNoodleOptions(item)
+  const noodleSource = item || savedNoodlePreset;
+  const hiddenNoodles = noodleSource ? getItemHiddenNoodles(noodleSource) : [];
+  const allNoodleOpts = noodleSource
+    ? getItemNoodleOptions(noodleSource)
     : noodleOptions.map(opt => ({ id: opt.id, label: opt.label, custom: false }));
-  const disabledNoodleSet = new Set(getItemDisabledNoodles(item));
+  const disabledNoodleSet = new Set(noodleSource ? getItemDisabledNoodles(noodleSource) : []);
   const availNoodleCount = allNoodleOpts.filter(opt => !disabledNoodleSet.has(opt.id)).length;
   const noodleSubHtml = `<div class="noodle-sub-options" id="menu-noodle-sub" ${showNoodleFlag ? "" : "hidden"}>
     <div class="noodle-sub-head">
@@ -255,9 +258,13 @@ function editModal(item) {
       <input type="text" id="new-custom-noodle-label" maxlength="40" placeholder="${escapeHtml(t("customNoodleNamePlaceholder"))}" aria-label="${escapeHtml(t("customNoodleNamePlaceholder"))}">
       <button type="button" class="button secondary custom-opt-add-btn" data-action="add-custom-noodle">${icon("plus")}<span>${t("addCustomNoodleBtn")}</span></button>
     </div>
+    <div class="noodle-preset-bar">
+      <button type="button" class="button secondary noodle-preset-btn" data-action="save-default-noodle-preset">${icon("check")}<span>${t("saveDefaultNoodlePresetBtn")}</span></button>
+      <button type="button" class="button secondary noodle-preset-apply-btn" id="apply-default-noodle-preset-btn" data-action="apply-default-noodle-preset" ${savedNoodlePreset ? "" : "hidden"}>${icon("sync")}<span>${t("applyDefaultNoodlePresetBtn")}</span></button>
+    </div>
   </div>`;
 
-  const activeCats = getCategories(readState());
+  const activeCats = getCategories(currentState);
   const defaultSelectedCat = item?.category
     || (ui.menuCategory && ui.menuCategory !== "all" && activeCats.includes(ui.menuCategory) ? ui.menuCategory : activeCats[0]);
   modal(item ? t("editMenuModalTitle") : t("addMenuModalTitle"), `<form id="menu-form" data-id="${item?.id || ""}" class="form" novalidate>

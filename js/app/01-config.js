@@ -85,6 +85,7 @@ function hasConfiguredSiteConfig() {
   }
   if (Array.isArray(cfg.categories) && cfg.categories.length > 0) return true;
   if (Array.isArray(cfg.multiNoodleCategories)) return true;
+  if (cfg.defaultNoodlePreset && typeof cfg.defaultNoodlePreset === "object" && !Array.isArray(cfg.defaultNoodlePreset)) return true;
   if (Array.isArray(cfg.menu) && cfg.menu.length > 0) return true;
   if (cfg.productionMode === true) return true;
   if (cfg.tableCount !== undefined && cfg.tableCount !== null && String(cfg.tableCount).trim() !== "") {
@@ -191,6 +192,18 @@ function isCategoryMultiNoodleEnabled(state, category) {
 
 function getMaxNoodleChoicesForItem(state, item) {
   return isCategoryMultiNoodleEnabled(state, item?.category) ? MAX_NOODLE_CHOICES : 1;
+}
+
+function normalizeDefaultNoodlePreset(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const hiddenNoodles = normalizeHiddenNoodles(raw.hiddenNoodles);
+  const customNoodles = normalizeCustomNoodles(raw.customNoodles);
+  const disabledNoodles = normalizeDisabledNoodles(raw.disabledNoodles, customNoodles);
+  return { hiddenNoodles, customNoodles, disabledNoodles };
+}
+
+function getDefaultNoodlePreset(state) {
+  return normalizeDefaultNoodlePreset(state?.settings?.defaultNoodlePreset);
 }
 
 const statuses = {

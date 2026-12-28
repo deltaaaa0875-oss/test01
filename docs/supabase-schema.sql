@@ -31,6 +31,7 @@ create table if not exists public.pos_settings (
   disabled_noodles jsonb not null default '[]'::jsonb,
   categories jsonb,
   multi_noodle_categories jsonb,
+  default_noodle_preset jsonb,
   staff_pin_hash text,
   archived_summary jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
@@ -44,6 +45,9 @@ alter table public.pos_settings
 
 alter table public.pos_settings
   add column if not exists multi_noodle_categories jsonb;
+
+alter table public.pos_settings
+  add column if not exists default_noodle_preset jsonb;
 
 alter table public.pos_settings
   add column if not exists staff_pin_hash text;

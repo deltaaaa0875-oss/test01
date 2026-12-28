@@ -28,6 +28,7 @@ create table if not exists public.pos_settings (
   disabled_noodles jsonb not null default '[]'::jsonb,
   categories jsonb,
   multi_noodle_categories jsonb,
+  default_noodle_preset jsonb,
   staff_pin_hash text,
   archived_summary jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
@@ -36,6 +37,7 @@ create table if not exists public.pos_settings (
 alter table public.pos_settings add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
 alter table public.pos_settings add column if not exists categories jsonb;
 alter table public.pos_settings add column if not exists multi_noodle_categories jsonb;
+alter table public.pos_settings add column if not exists default_noodle_preset jsonb;
 alter table public.pos_settings add column if not exists staff_pin_hash text;
 
 insert into public.pos_settings (store_id, table_count, archived_summary)
@@ -760,6 +762,7 @@ function canonicalSettingsSignature(state) {
     disabledNoodles: getDisabledNoodles(state),
     categories: getCategories(state),
     multiNoodleCategories: getMultiNoodleCategories(state),
+    defaultNoodlePreset: getDefaultNoodlePreset(state),
     staffPinHash: normalizePinHash(state?.settings?.staffPinHash),
     archivedSummary: {
       orderCount: Math.max(0, Math.floor(Number(archived.orderCount) || 0)),
@@ -894,6 +897,7 @@ const supabaseLegacyCols = {
   disabledNoodles: false,
   categories: false,
   multiNoodleCategories: false,
+  defaultNoodlePreset: false,
   staffPinHash: false,
   hasMeat: false,
   menuDisabledNoodles: false,
@@ -927,6 +931,13 @@ function prepareSettingsRow(row) {
     delete next.multi_noodle_categories;
     archivedMutated = true;
   }
+  if (supabaseLegacyCols.defaultNoodlePreset && "default_noodle_preset" in next) {
+    const cleanPreset = normalizeDefaultNoodlePreset(next.default_noodle_preset);
+    if (cleanPreset) archived._defaultNoodlePreset = cleanPreset;
+    else delete archived._defaultNoodlePreset;
+    delete next.default_noodle_preset;
+    archivedMutated = true;
+  }
   if (supabaseLegacyCols.staffPinHash && "staff_pin_hash" in next) {
     const cleanPin = normalizePinHash(next.staff_pin_hash);
     if (cleanPin) archived._staffPinHash = cleanPin;
@@ -953,18 +964,23 @@ function toLegacySettingsRow(row) {
   if ("multi_noodle_categories" in (row || {})) {
     archived._multiNoodleCategories = normalizeMultiNoodleCategories(row?.multi_noodle_categories);
   }
+  if ("default_noodle_preset" in (row || {})) {
+    const cleanPreset = normalizeDefaultNoodlePreset(row?.default_noodle_preset);
+    if (cleanPreset) archived._defaultNoodlePreset = cleanPreset;
+    else delete archived._defaultNoodlePreset;
+  }
   if ("staff_pin_hash" in (row || {})) {
     const cleanPin = normalizePinHash(row?.staff_pin_hash);
     if (cleanPin) archived._staffPinHash = cleanPin;
     else delete archived._staffPinHash;
   }
-  const { disabled_noodles: _ignoredNoodles, categories: _ignoredCategories, multi_noodle_categories: _ignoredMultiCats, staff_pin_hash: _ignoredPin, ...rest } = row || {};
+  const { disabled_noodles: _ignoredNoodles, categories: _ignoredCategories, multi_noodle_categories: _ignoredMultiCats, default_noodle_preset: _ignoredPreset, staff_pin_hash: _ignoredPin, ...rest } = row || {};
   return { ...rest, archived_summary: archived };
 }
 
 async function upsertSupabaseSettingsRow(sb, row) {
   let res = null;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const payload = prepareSettingsRow(row);
     res = await sb.from("pos_settings").upsert(payload, { onConflict: "store_id" });
     if (!res?.error) return res;
@@ -979,6 +995,10 @@ async function upsertSupabaseSettingsRow(sb, row) {
     }
     if (!supabaseLegacyCols.multiNoodleCategories && isMissingColumnError(res.error, "multi_noodle_categories")) {
       supabaseLegacyCols.multiNoodleCategories = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.defaultNoodlePreset && isMissingColumnError(res.error, "default_noodle_preset")) {
+      supabaseLegacyCols.defaultNoodlePreset = true;
       retried = true;
     }
     if (!supabaseLegacyCols.staffPinHash && isMissingColumnError(res.error, "staff_pin_hash")) {
@@ -1147,6 +1167,7 @@ function settingsToDbRow(state, storeId = "default") {
     disabled_noodles: getDisabledNoodles(state),
     categories: getCategories(state),
     multi_noodle_categories: getMultiNoodleCategories(state),
+    default_noodle_preset: getDefaultNoodlePreset(state),
     staff_pin_hash: normalizePinHash(state?.settings?.staffPinHash) || null,
     archived_summary: state?.archivedSummary && typeof state.archivedSummary === "object"
       ? { ...defaultArchivedSummary(), ...state.archivedSummary }
@@ -1161,10 +1182,12 @@ function settingsFromDbRow(row) {
   const fallbackDisabled = rawArchived._disabledNoodles;
   const fallbackCategories = rawArchived._categories;
   const fallbackMultiCats = rawArchived._multiNoodleCategories;
+  const fallbackPreset = rawArchived._defaultNoodlePreset;
   const fallbackPinHash = rawArchived._staffPinHash;
   delete rawArchived._disabledNoodles;
   delete rawArchived._categories;
   delete rawArchived._multiNoodleCategories;
+  delete rawArchived._defaultNoodlePreset;
   delete rawArchived._staffPinHash;
   const archived = { ...defaultArchivedSummary(), ...rawArchived };
   const rawDisabled = row?.disabled_noodles ?? row?.disabledNoodles ?? fallbackDisabled;
@@ -1176,12 +1199,15 @@ function settingsFromDbRow(row) {
   const parsedMultiCats = Array.isArray(rawMultiCats)
     ? normalizeMultiNoodleCategories(rawMultiCats, parsedCategories.length > 0 ? parsedCategories : null)
     : undefined;
+  const rawPreset = row?.default_noodle_preset ?? row?.defaultNoodlePreset ?? fallbackPreset;
+  const parsedPreset = normalizeDefaultNoodlePreset(rawPreset);
   const rawPinHash = row?.staff_pin_hash ?? row?.staffPinHash ?? fallbackPinHash;
   return {
     tableCount: clampTableCount(row?.table_count ?? DEFAULT_TABLE_COUNT),
     disabledNoodles: normalizeDisabledNoodles(rawDisabled),
     categories: parsedCategories.length > 0 ? parsedCategories : undefined,
     multiNoodleCategories: parsedMultiCats,
+    defaultNoodlePreset: parsedPreset,
     staffPinHash: normalizePinHash(rawPinHash),
     archivedSummary: archived
   };
@@ -1666,6 +1692,9 @@ function mergeHydratedState(currentCached, remoteData, pendingSets) {
         multiNoodleCategories: Array.isArray(remoteData.multiNoodleCategories)
           ? normalizeMultiNoodleCategories(remoteData.multiNoodleCategories, mergedCategories)
           : normalizeMultiNoodleCategories(getMultiNoodleCategories(current), mergedCategories),
+        defaultNoodlePreset: remoteData.defaultNoodlePreset !== undefined
+          ? normalizeDefaultNoodlePreset(remoteData.defaultNoodlePreset)
+          : getDefaultNoodlePreset(current),
         staffPinHash: normalizePinHash(remoteData.staffPinHash) || normalizePinHash(current.settings?.staffPinHash)
       };
   const archivedSummary = pendingSettings
@@ -1876,6 +1905,7 @@ function createSupabaseAdapter(rawCfg) {
         disabledNoodles: mapped.disabledNoodles,
         ...(Array.isArray(mapped.categories) && mapped.categories.length > 0 ? { categories: mapped.categories } : {}),
         ...(Array.isArray(mapped.multiNoodleCategories) ? { multiNoodleCategories: normalizeMultiNoodleCategories(mapped.multiNoodleCategories, nextCats) } : {}),
+        ...(mapped.defaultNoodlePreset ? { defaultNoodlePreset: mapped.defaultNoodlePreset } : {}),
         ...(mapped.staffPinHash ? { staffPinHash: mapped.staffPinHash } : {})
       };
       next.archivedSummary = mapped.archivedSummary;
@@ -2236,6 +2266,7 @@ function createSupabaseAdapter(rawCfg) {
         disabledNoodles: mappedSettings?.disabledNoodles,
         categories: mappedSettings?.categories,
         multiNoodleCategories: mappedSettings?.multiNoodleCategories,
+        defaultNoodlePreset: mappedSettings?.defaultNoodlePreset,
         staffPinHash: mappedSettings?.staffPinHash,
         archivedSummary: mappedSettings?.archivedSummary,
         menu: mappedMenu,
@@ -2537,6 +2568,7 @@ function createSupabaseAdapter(rawCfg) {
           disabledNoodles: mapped.disabledNoodles,
           ...(Array.isArray(mapped.categories) && mapped.categories.length > 0 ? { categories: mapped.categories } : {}),
           ...(Array.isArray(mapped.multiNoodleCategories) ? { multiNoodleCategories: normalizeMultiNoodleCategories(mapped.multiNoodleCategories, nextCats) } : {}),
+          ...(mapped.defaultNoodlePreset ? { defaultNoodlePreset: mapped.defaultNoodlePreset } : {}),
           staffPinHash: hash
         };
         next.archivedSummary = mapped.archivedSummary;
@@ -2651,6 +2683,8 @@ function createRestAdapter(rawCfg) {
     const parsedMultiCats = Array.isArray(rawMultiCats)
       ? normalizeMultiNoodleCategories(rawMultiCats, parsedCategories.length > 0 ? parsedCategories : null)
       : undefined;
+    const rawPreset = settingsSrc?.defaultNoodlePreset ?? settingsSrc?.default_noodle_preset ?? src.defaultNoodlePreset;
+    const parsedPreset = normalizeDefaultNoodlePreset(rawPreset);
     const staffPinHash = normalizePinHash(settingsSrc?.staffPinHash ?? settingsSrc?.staff_pin_hash ?? src.staffPinHash);
     const archivedSummary = src.archivedSummary ?? settingsSrc?.archivedSummary ?? settingsSrc?.archived_summary;
     const rawMenu = Array.isArray(src.menu) ? src.menu : (Array.isArray(src.pos_menu_items) ? src.pos_menu_items : []);
@@ -2661,6 +2695,7 @@ function createRestAdapter(rawCfg) {
       disabledNoodles: Array.isArray(disabledNoodles) ? normalizeDisabledNoodles(disabledNoodles) : undefined,
       categories: parsedCategories.length > 0 ? parsedCategories : undefined,
       multiNoodleCategories: parsedMultiCats,
+      defaultNoodlePreset: parsedPreset || undefined,
       staffPinHash: staffPinHash || undefined,
       archivedSummary: archivedSummary && typeof archivedSummary === "object"
         ? { ...defaultArchivedSummary(), ...archivedSummary }
