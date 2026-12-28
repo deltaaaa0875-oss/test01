@@ -33,7 +33,6 @@
 | `docs/supabase-schema.sql` | สคริปต์ SQL สร้างตาราง (`pos_settings`, `pos_menu_items`, `pos_orders`, `pos_staff_config`), RLS, RPC `create_customer_order` และเปิด Realtime |
 | `tools/voice-server.py` | เซิร์ฟเวอร์ Local Neural TTS (`edge-tts`) สำหรับรันบนเครื่องเคาน์เตอร์ (`127.0.0.1:5050`) |
 | `tools/start-voice-server.bat` | สคริปต์เปิดใช้งานเซิร์ฟเวอร์เสียง Neural บน Windows แบบคลิกเดียว |
-| `food.jpg` | ภาพอาหารตัวอย่างแบบสไปรต์ |
 
 ---
 

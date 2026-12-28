@@ -4,18 +4,20 @@
 // ============================================================================
 
 const seedMenu = [
-  { id: "m1", name: "ก๋วยเตี๋ยวเรือหมู", category: "จานหลัก", price: 65, description: "น้ำซุปเข้มข้น หอมเครื่องเทศ เสิร์ฟพร้อมลูกชิ้นหมู", image: 0, available: true, hasSize: true, hasNoodle: true, hasMeat: true },
-  { id: "m2", name: "ข้าวกะเพราหมูไข่ดาว", category: "จานหลัก", price: 85, description: "กะเพราหมูผัดพริกหอม ๆ กับไข่ดาวกรอบ", image: 1, available: true, hasSize: true, hasNoodle: false, hasMeat: true },
-  { id: "m3", name: "เกี๊ยวหมูทอด", category: "ของทานเล่น", price: 55, description: "เกี๊ยวไส้หมูกรอบ เสิร์ฟคู่กับน้ำจิ้มหวาน", image: 2, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
-  { id: "m4", name: "ชาไทยเย็น", category: "เครื่องดื่ม", price: 45, description: "ชาไทยหอมเข้ม ชงกับนมสด", image: 3, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
-  { id: "m5", name: "ไอศกรีมกะทิ", category: "ของหวาน", price: 49, description: "ไอศกรีมกะทิกลิ่นหอม รสหวานกำลังดี", image: 4, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
-  { id: "m6", name: "ก๋วยเตี๋ยวต้มยำ", category: "จานหลัก", price: 75, description: "ต้มยำรสจัดจ้าน หอมมะนาวและถั่วคั่ว", image: 5, available: true, hasSize: true, hasNoodle: true, hasMeat: true }
+  { id: "m1", name: "ก๋วยเตี๋ยวเรือหมู", category: "จานหลัก", price: 65, description: "น้ำซุปเข้มข้น หอมเครื่องเทศ เสิร์ฟพร้อมลูกชิ้นหมู", image: null, available: true, hasSize: true, hasNoodle: true, hasMeat: true },
+  { id: "m2", name: "ข้าวกะเพราหมูไข่ดาว", category: "จานหลัก", price: 85, description: "กะเพราหมูผัดพริกหอม ๆ กับไข่ดาวกรอบ", image: null, available: true, hasSize: true, hasNoodle: false, hasMeat: true },
+  { id: "m3", name: "เกี๊ยวหมูทอด", category: "ของทานเล่น", price: 55, description: "เกี๊ยวไส้หมูกรอบ เสิร์ฟคู่กับน้ำจิ้มหวาน", image: null, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m4", name: "ชาไทยเย็น", category: "เครื่องดื่ม", price: 45, description: "ชาไทยหอมเข้ม ชงกับนมสด", image: null, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m5", name: "ไอศกรีมกะทิ", category: "ของหวาน", price: 49, description: "ไอศกรีมกะทิกลิ่นหอม รสหวานกำลังดี", image: null, available: true, hasSize: false, hasNoodle: false, hasMeat: false },
+  { id: "m6", name: "ก๋วยเตี๋ยวต้มยำ", category: "จานหลัก", price: 75, description: "ต้มยำรสจัดจ้าน หอมมะนาวและถั่วคั่ว", image: null, available: true, hasSize: true, hasNoodle: true, hasMeat: true }
 ];
 
 function normalizeOrderItemMeat(item) {
   let meat = item?.meat && meatMap[item.meat] ? item.meat : null;
   let noodleOverride = null;
   let noodleLabelOverride = null;
+  let noodle2Override = null;
+  let noodle2LabelOverride = null;
   let sizeOverride = null;
   let sizeLabelOverride = null;
   const rawOptions = Array.isArray(item?.options) ? item.options : [];
@@ -25,6 +27,8 @@ function normalizeOrderItemMeat(item) {
     const matchMeat = trimmed ? trimmed.match(/^meat:(pork|beef)$/i) : null;
     const matchGaolao = trimmed ? trimmed.match(/^noodle:(gaolao)$/i) : null;
     const matchCustomNoodle = trimmed ? trimmed.match(/^cnoodle:([^:]+):([\s\S]+)$/i) : null;
+    const matchNoodle2 = trimmed ? trimmed.match(/^noodle2:([^:]+)$/i) : null;
+    const matchCustomNoodle2 = trimmed ? trimmed.match(/^cnoodle2:([^:]+):([\s\S]+)$/i) : null;
     const matchCustomSize = trimmed ? trimmed.match(/^csize:([^:]+):([\s\S]+)$/i) : null;
     if (matchMeat) {
       if (!meat) meat = matchMeat[1].toLowerCase();
@@ -33,6 +37,11 @@ function normalizeOrderItemMeat(item) {
     } else if (matchCustomNoodle) {
       noodleOverride = matchCustomNoodle[1].trim();
       noodleLabelOverride = matchCustomNoodle[2].trim().slice(0, 40);
+    } else if (matchNoodle2) {
+      noodle2Override = matchNoodle2[1].trim().toLowerCase();
+    } else if (matchCustomNoodle2) {
+      noodle2Override = matchCustomNoodle2[1].trim();
+      noodle2LabelOverride = matchCustomNoodle2[2].trim().slice(0, 40);
     } else if (matchCustomSize) {
       sizeOverride = matchCustomSize[1].trim();
       sizeLabelOverride = matchCustomSize[2].trim().slice(0, 40);
@@ -40,7 +49,39 @@ function normalizeOrderItemMeat(item) {
       options.push(opt);
     }
   }
-  return { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options };
+  return { meat, noodleOverride, noodleLabelOverride, noodle2Override, noodle2LabelOverride, sizeOverride, sizeLabelOverride, options };
+}
+
+function extractOrderItemNoodles(item, parsed) {
+  const baseList = getSelectedNoodles(item);
+  const nextList = [...baseList];
+  if (parsed?.noodleOverride) {
+    if (nextList.length > 0) nextList[0] = parsed.noodleOverride;
+    else nextList.push(parsed.noodleOverride);
+  }
+  if (parsed?.noodle2Override) {
+    nextList.push(parsed.noodle2Override);
+  }
+  const noodles = normalizeSelectedNoodles(nextList);
+  const noodle = noodles[0] || null;
+  const labels = normalizeNoodleLabels(item?.noodleLabels, noodle, item?.noodleLabel);
+  if (parsed?.noodleOverride && parsed?.noodleLabelOverride) {
+    labels[parsed.noodleOverride] = parsed.noodleLabelOverride;
+  }
+  if (parsed?.noodle2Override && parsed?.noodle2LabelOverride) {
+    labels[parsed.noodle2Override] = parsed.noodle2LabelOverride;
+  }
+  const filteredLabels = {};
+  for (const id of noodles) {
+    if (!noodleMap[id] && labels[id]) filteredLabels[id] = labels[id];
+  }
+  const noodleLabel = (noodle && filteredLabels[noodle]) || parsed?.noodleLabelOverride || (typeof item?.noodleLabel === "string" && item.noodleLabel.trim() ? item.noodleLabel.trim().slice(0, 40) : null);
+  return {
+    noodle,
+    noodles,
+    noodleLabel,
+    noodleLabels: Object.keys(filteredLabels).length ? filteredLabels : null
+  };
 }
 
 function defaultArchivedSummary() {
@@ -59,14 +100,18 @@ function initialState() {
   const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
   const tableCount = clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT);
   const disabledNoodles = normalizeDisabledNoodles(siteCfg.disabledNoodles);
+  const initialCategories = normalizeCategories(siteCfg.categories, { fallbackToDefault: true });
   const menu = Array.isArray(siteCfg.menu) && siteCfg.menu.length > 0
-    ? validateAndMigrateState({ menu: siteCfg.menu, orders: [], settings: { tableCount, disabledNoodles } }).menu
+    ? validateAndMigrateState({ menu: siteCfg.menu, orders: [], settings: { tableCount, disabledNoodles, categories: initialCategories } }).menu
     : structuredClone(seedMenu);
+  const multiNoodleCategories = Array.isArray(siteCfg.multiNoodleCategories)
+    ? normalizeMultiNoodleCategories(siteCfg.multiNoodleCategories, initialCategories)
+    : inferDefaultMultiNoodleCategories(menu, initialCategories);
 
   if (siteCfg.productionMode === true) {
     return {
       schemaVersion: SCHEMA_VERSION,
-      settings: { tableCount, disabledNoodles, staffPinHash: "" },
+      settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, staffPinHash: "" },
       menu,
       orders: [],
       archivedSummary: defaultArchivedSummary(),
@@ -87,7 +132,7 @@ function initialState() {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount, disabledNoodles, staffPinHash: "" },
+    settings: { tableCount, disabledNoodles, categories: initialCategories, multiNoodleCategories, staffPinHash: "" },
     menu,
     orders: [
       {
@@ -150,12 +195,23 @@ function validateAndMigrateState(raw) {
   }
 
   const rawMenu = Array.isArray(raw.menu) ? raw.menu : structuredClone(seedMenu);
+  const explicitCategories = Array.isArray(raw.settings?.categories)
+    ? normalizeCategories(raw.settings.categories, { fallbackToDefault: false })
+    : [];
+  const activeCategories = explicitCategories.length > 0
+    ? explicitCategories
+    : normalizeCategories([
+        ...DEFAULT_CATEGORIES,
+        ...rawMenu.map(entry => (entry && typeof entry === "object" ? entry.category : ""))
+      ], { fallbackToDefault: true });
+
   const menu = rawMenu
     .filter(entry => entry && typeof entry === "object")
     .map((entry, idx) => {
       const parsedPrice = safeMoneyRound(entry.price);
       const price = parsedPrice > 0 ? parsedPrice : 1;
-      const category = categories.includes(entry.category) ? entry.category : categories[0];
+      const rawCat = typeof entry.category === "string" ? entry.category.trim() : "";
+      const category = activeCategories.includes(rawCat) ? rawCat : activeCategories[0];
       const base = {
         ...entry,
         id: String(entry.id || `m-migrated-${idx + 1}`),
@@ -203,8 +259,9 @@ function validateAndMigrateState(raw) {
       const items = (Array.isArray(order.items) ? order.items : [])
         .filter(item => item && typeof item === "object")
         .map(item => {
-          const { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options } = normalizeOrderItemMeat(item);
-          const resolvedNoodleLabel = noodleLabelOverride || (typeof item.noodleLabel === "string" && item.noodleLabel.trim() ? item.noodleLabel.trim().slice(0, 40) : null);
+          const parsed = normalizeOrderItemMeat(item);
+          const { meat, sizeOverride, sizeLabelOverride, options } = parsed;
+          const { noodle, noodles, noodleLabel, noodleLabels } = extractOrderItemNoodles(item, parsed);
           const resolvedSizeLabel = sizeLabelOverride || (typeof item.sizeLabel === "string" && item.sizeLabel.trim() ? item.sizeLabel.trim().slice(0, 40) : null);
           return {
             ...item,
@@ -212,8 +269,10 @@ function validateAndMigrateState(raw) {
             price: Math.max(0, safeMoneyRound(item.price)),
             qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
             takeaway: Boolean(item.takeaway),
-            ...(noodleOverride ? { noodle: noodleOverride } : {}),
-            ...(resolvedNoodleLabel ? { noodleLabel: resolvedNoodleLabel } : {}),
+            ...(noodle ? { noodle } : {}),
+            ...(noodles.length ? { noodles } : {}),
+            ...(noodleLabel ? { noodleLabel } : {}),
+            ...(noodleLabels ? { noodleLabels } : {}),
             ...(sizeOverride ? { size: sizeOverride } : {}),
             ...(resolvedSizeLabel ? { sizeLabel: resolvedSizeLabel } : {}),
             meat,
@@ -249,9 +308,13 @@ function validateAndMigrateState(raw) {
     lastArchivedAt: Number(rawArchived.lastArchivedAt) || null
   };
 
+  const multiNoodleCategories = Array.isArray(raw.settings?.multiNoodleCategories)
+    ? normalizeMultiNoodleCategories(raw.settings.multiNoodleCategories, activeCategories)
+    : inferDefaultMultiNoodleCategories(menu, activeCategories);
+
   return {
     schemaVersion: SCHEMA_VERSION,
-    settings: { tableCount, disabledNoodles, staffPinHash },
+    settings: { tableCount, disabledNoodles, categories: activeCategories, multiNoodleCategories, staffPinHash },
     menu,
     orders,
     archivedSummary,
@@ -651,6 +714,8 @@ function collectAllSettings(state = readState(), { includeSecrets = false, inclu
     productionMode: Boolean(productionMode),
     tableCount: clampTableCount(state?.settings?.tableCount ?? siteCfg.tableCount ?? DEFAULT_TABLE_COUNT),
     disabledNoodles: getDisabledNoodles(state),
+    categories: getCategories(state),
+    multiNoodleCategories: getMultiNoodleCategories(state),
     staffPinHash: getActivePinHash(),
     cloudinary: {
       cloudName: cloudCfg.cloudName,
@@ -713,6 +778,20 @@ function applyImportedSettings(rawConfig, state = readState(), { preserveExistin
     appliedKeys.push("disabledNoodles");
   }
 
+  if (Array.isArray(src.categories)) {
+    const cleanCats = normalizeCategories(src.categories, { fallbackToDefault: false });
+    if (cleanCats.length > 0) {
+      target.settings = { ...(target.settings || {}), categories: cleanCats };
+      appliedKeys.push("categories");
+    }
+  }
+
+  if (Array.isArray(src.multiNoodleCategories)) {
+    const cleanMulti = normalizeMultiNoodleCategories(src.multiNoodleCategories, getCategories(target));
+    target.settings = { ...(target.settings || {}), multiNoodleCategories: cleanMulti };
+    appliedKeys.push("multiNoodleCategories");
+  }
+
   if (typeof src.staffPinHash === "string" && /^[a-f0-9]{64}$/i.test(src.staffPinHash.trim())) {
     const cleanPinHash = normalizePinHash(src.staffPinHash);
     try {
@@ -765,7 +844,8 @@ function applyImportedSettings(rawConfig, state = readState(), { preserveExistin
 
   if (Array.isArray(src.menu) && src.menu.length > 0) {
     const tc = clampTableCount(target?.settings?.tableCount ?? DEFAULT_TABLE_COUNT);
-    target.menu = validateAndMigrateState({ menu: src.menu, orders: [], settings: { tableCount: tc } }).menu;
+    const cats = getCategories(target);
+    target.menu = validateAndMigrateState({ menu: src.menu, orders: [], settings: { tableCount: tc, categories: cats } }).menu;
     appliedKeys.push("menu");
   }
 
@@ -795,10 +875,16 @@ function resetLocalSettingOverrides(state = readState()) {
   }
   const siteCfg = typeof getSiteConfig === "function" ? getSiteConfig() : {};
   const target = state && typeof state === "object" ? state : readState();
+  const resetCategories = normalizeCategories(siteCfg.categories, { fallbackToDefault: true });
+  const resetMultiNoodleCategories = Array.isArray(siteCfg.multiNoodleCategories)
+    ? normalizeMultiNoodleCategories(siteCfg.multiNoodleCategories, resetCategories)
+    : inferDefaultMultiNoodleCategories(target.menu, resetCategories);
   target.settings = {
     ...(target.settings || {}),
     tableCount: clampTableCount(siteCfg.tableCount ?? DEFAULT_TABLE_COUNT),
     disabledNoodles: normalizeDisabledNoodles(siteCfg.disabledNoodles),
+    categories: resetCategories,
+    multiNoodleCategories: resetMultiNoodleCategories,
     staffPinHash: ""
   };
   saveState(target);
@@ -936,19 +1022,28 @@ function normalizeCartLines(parsed) {
     (max, line) => Math.max(max, Number(String(line.lineId).replace(/\D/g, "")) || 0),
     0
   );
-  const lines = parsed.map(line => ({
-    lineId: line.lineId,
-    itemId: line.itemId,
-    qty: Math.max(1, Number(line.qty) || 1),
-    takeaway: Boolean(line.takeaway),
-    size: line.size || null,
-    sizeLabel: typeof line.sizeLabel === "string" && line.sizeLabel.trim() ? line.sizeLabel.trim().slice(0, 40) : null,
-    noodle: line.noodle || null,
-    noodleLabel: typeof line.noodleLabel === "string" && line.noodleLabel.trim() ? line.noodleLabel.trim().slice(0, 40) : null,
-    meat: line.meat && meatMap[line.meat] ? line.meat : null,
-    options: Array.isArray(line.options) ? line.options : [],
-    note: line.note || ""
-  }));
+  const lines = parsed.map(line => {
+    const noodles = getSelectedNoodles(line);
+    const noodle = noodles[0] || null;
+    const rawLabels = normalizeNoodleLabels(line.noodleLabels, noodle, line.noodleLabel);
+    const noodleLabels = Object.keys(rawLabels).length ? rawLabels : null;
+    const noodleLabel = (noodle && rawLabels[noodle]) || (typeof line.noodleLabel === "string" && line.noodleLabel.trim() ? line.noodleLabel.trim().slice(0, 40) : null);
+    return {
+      lineId: line.lineId,
+      itemId: line.itemId,
+      qty: Math.max(1, Number(line.qty) || 1),
+      takeaway: Boolean(line.takeaway),
+      size: line.size || null,
+      sizeLabel: typeof line.sizeLabel === "string" && line.sizeLabel.trim() ? line.sizeLabel.trim().slice(0, 40) : null,
+      noodle,
+      noodles,
+      noodleLabel,
+      noodleLabels,
+      meat: line.meat && meatMap[line.meat] ? line.meat : null,
+      options: Array.isArray(line.options) ? line.options : [],
+      note: line.note || ""
+    };
+  });
   return { lines, nextCounter: maxId + 1 };
 }
 

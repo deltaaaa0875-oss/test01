@@ -83,6 +83,8 @@ function hasConfiguredSiteConfig() {
       : (provider === "rest" ? String(cfg.backend.restBaseUrl || "").trim() : "");
     if (provider !== "local" && /^https?:\/\/\S+$/i.test(url)) return true;
   }
+  if (Array.isArray(cfg.categories) && cfg.categories.length > 0) return true;
+  if (Array.isArray(cfg.multiNoodleCategories)) return true;
   if (Array.isArray(cfg.menu) && cfg.menu.length > 0) return true;
   if (cfg.productionMode === true) return true;
   if (cfg.tableCount !== undefined && cfg.tableCount !== null && String(cfg.tableCount).trim() !== "") {
@@ -92,7 +94,104 @@ function hasConfiguredSiteConfig() {
   return false;
 }
 
-const categories = ["จานหลัก", "ของทานเล่น", "เครื่องดื่ม", "ของหวาน"];
+const DEFAULT_CATEGORIES = ["จานหลัก", "ของทานเล่น", "เครื่องดื่ม", "ของหวาน"];
+const MAX_CATEGORIES = 30;
+const MAX_CATEGORY_NAME_LEN = 40;
+const RESERVED_CATEGORY_KEYS = new Set(["all", "ทั้งหมด"]);
+const categories = [...DEFAULT_CATEGORIES];
+
+function normalizeCategories(raw, { fallbackToDefault = true } = {}) {
+  const out = [];
+  const seen = new Set();
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (typeof entry !== "string") continue;
+      const clean = entry.trim().slice(0, MAX_CATEGORY_NAME_LEN);
+      const key = clean.toLowerCase();
+      if (!clean || RESERVED_CATEGORY_KEYS.has(key) || seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= MAX_CATEGORIES) break;
+    }
+  }
+  if (!out.length && fallbackToDefault) {
+    return [...DEFAULT_CATEGORIES];
+  }
+  return out;
+}
+
+function getCategories(state) {
+  return normalizeCategories(state?.settings?.categories, { fallbackToDefault: true });
+}
+
+function getRemovedDefaultCategories(state) {
+  const activeSet = new Set(getCategories(state).map(c => c.toLowerCase()));
+  return DEFAULT_CATEGORIES.filter(cat => !activeSet.has(cat.toLowerCase()));
+}
+
+function normalizeMultiNoodleCategories(raw, allowedCategories = null) {
+  if (!Array.isArray(raw)) return [];
+  const allowedMap = Array.isArray(allowedCategories)
+    ? new Map(allowedCategories.map(cat => [cat.toLowerCase(), cat]))
+    : null;
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string") continue;
+    const clean = entry.trim().slice(0, MAX_CATEGORY_NAME_LEN);
+    const key = clean.toLowerCase();
+    if (!clean || RESERVED_CATEGORY_KEYS.has(key) || seen.has(key)) continue;
+    if (allowedMap) {
+      const canonical = allowedMap.get(key);
+      if (!canonical) continue;
+      seen.add(key);
+      out.push(canonical);
+    } else {
+      seen.add(key);
+      out.push(clean);
+    }
+    if (out.length >= MAX_CATEGORIES) break;
+  }
+  return out;
+}
+
+function inferDefaultMultiNoodleCategories(menu = [], activeCategories = DEFAULT_CATEGORIES) {
+  const cats = normalizeCategories(activeCategories, { fallbackToDefault: true });
+  const catMap = new Map(cats.map(cat => [cat.toLowerCase(), cat]));
+  const inferred = [];
+  const seen = new Set();
+  if (Array.isArray(menu)) {
+    for (const item of menu) {
+      if (!item || typeof item !== "object" || !supportsNoodle(item)) continue;
+      const key = String(item.category || "").trim().toLowerCase();
+      const canonical = catMap.get(key);
+      if (canonical && !seen.has(key)) {
+        seen.add(key);
+        inferred.push(canonical);
+      }
+    }
+  }
+  if (inferred.length > 0) return inferred;
+  return cats.includes("จานหลัก") ? ["จานหลัก"] : [];
+}
+
+function getMultiNoodleCategories(state) {
+  const activeCats = getCategories(state);
+  if (Array.isArray(state?.settings?.multiNoodleCategories)) {
+    return normalizeMultiNoodleCategories(state.settings.multiNoodleCategories, activeCats);
+  }
+  return inferDefaultMultiNoodleCategories(state?.menu, activeCats);
+}
+
+function isCategoryMultiNoodleEnabled(state, category) {
+  const key = String(category || "").trim().toLowerCase();
+  if (!key) return false;
+  return getMultiNoodleCategories(state).some(cat => cat.toLowerCase() === key);
+}
+
+function getMaxNoodleChoicesForItem(state, item) {
+  return isCategoryMultiNoodleEnabled(state, item?.category) ? MAX_NOODLE_CHOICES : 1;
+}
 
 const statuses = {
   free: ["โต๊ะว่าง", "free"],
@@ -262,13 +361,85 @@ function getAvailableSizesForItem(item) {
 function getDefaultSizeForItem(item) {
   return getAvailableSizesForItem(item)[0]?.id || null;
 }
-function resolveNoodleLabel(item, opt = null) {
-  const id = opt?.id || item?.noodle || "";
+const MAX_NOODLE_CHOICES = 2;
+
+function normalizeSelectedNoodles(rawNoodles, fallbackSingle = null, max = MAX_NOODLE_CHOICES) {
+  const source = Array.isArray(rawNoodles) && rawNoodles.length > 0
+    ? rawNoodles
+    : (fallbackSingle ? [fallbackSingle] : []);
+  const seen = new Set();
+  const out = [];
+  for (const entry of source) {
+    const id = String(entry || "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function getSelectedNoodles(entry) {
+  return normalizeSelectedNoodles(entry?.noodles, entry?.noodle);
+}
+
+function normalizeNoodleLabels(rawLabels, singleId = null, singleLabel = null) {
+  const out = {};
+  if (rawLabels && typeof rawLabels === "object" && !Array.isArray(rawLabels)) {
+    for (const [k, v] of Object.entries(rawLabels)) {
+      const id = String(k || "").trim();
+      const label = String(v || "").trim().slice(0, 40);
+      if (id && label) out[id] = label;
+    }
+  }
+  const cleanSingleId = String(singleId || "").trim();
+  const cleanSingleLabel = String(singleLabel || "").trim().slice(0, 40);
+  if (cleanSingleId && cleanSingleLabel && !out[cleanSingleId]) {
+    out[cleanSingleId] = cleanSingleLabel;
+  }
+  return out;
+}
+
+function resolveSingleNoodleLabel(item, noodleId, opt = null) {
+  const id = opt?.id || noodleId || "";
   if (id && noodleMap[id]) return typeof tNoodle === "function" ? tNoodle(id) : noodleMap[id].label;
   if (opt?.label) return opt.label;
-  if (item?.noodleLabel) return item.noodleLabel;
+  if (id && item?.noodleLabels && typeof item.noodleLabels === "object" && item.noodleLabels[id]) {
+    return item.noodleLabels[id];
+  }
+  if (id && id === item?.noodle && item?.noodleLabel) return item.noodleLabel;
+  if (!id && item?.noodleLabel) return item.noodleLabel;
   const found = id ? findItemNoodleOption(item, id) : null;
   return found?.label || "";
+}
+
+function resolveNoodleEntries(item) {
+  const ids = getSelectedNoodles(item);
+  const unavailableSet = new Set(Array.isArray(item?.unavailableNoodles) ? item.unavailableNoodles : []);
+  const entries = [];
+  for (const id of ids) {
+    const label = resolveSingleNoodleLabel(item, id);
+    if (!label) continue;
+    entries.push({
+      id,
+      label,
+      unavailable: unavailableSet.has(id) || (unavailableSet.size === 0 && Boolean(item?.noodleUnavailable))
+    });
+  }
+  if (!entries.length && item?.noodleLabel) {
+    entries.push({
+      id: item?.noodle || "",
+      label: item.noodleLabel,
+      unavailable: Boolean(item?.noodleUnavailable)
+    });
+  }
+  return entries;
+}
+
+function resolveNoodleLabel(item, opt = null) {
+  if (opt) return resolveSingleNoodleLabel(item, opt.id, opt);
+  const entries = resolveNoodleEntries(item);
+  return entries.map(entry => entry.label).join(" + ");
 }
 function resolveSizeLabel(item, opt = null) {
   const id = opt?.id || item?.size || "";

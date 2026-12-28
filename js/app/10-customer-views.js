@@ -20,6 +20,10 @@ function invalidTableView() {
 }
 
 function customerMenuGrid(state) {
+  const activeCats = getCategories(state);
+  if (ui.category !== "all" && !activeCats.includes(ui.category)) {
+    ui.category = "all";
+  }
   const query = ui.customerQuery.trim().toLowerCase();
   const visible = state.menu.filter(item =>
     item.available
@@ -43,8 +47,12 @@ function customerView(state) {
   const qty = chosen.reduce((sum, item) => sum + item.qty, 0);
   const orders = tableOrders(state, customerTable);
 
-  const categoryButtons = ["all", ...categories]
-    .map(catKey => `<button data-action="category" data-value="${catKey}" class="${ui.category === catKey ? "is-active" : ""}" aria-pressed="${ui.category === catKey}">${tCategory(catKey)}</button>`)
+  const activeCats = getCategories(state);
+  if (ui.category !== "all" && !activeCats.includes(ui.category)) {
+    ui.category = "all";
+  }
+  const categoryButtons = ["all", ...activeCats]
+    .map(catKey => `<button data-action="category" data-value="${escapeHtml(catKey)}" class="${ui.category === catKey ? "is-active" : ""}" aria-pressed="${ui.category === catKey}">${escapeHtml(tCategory(catKey))}</button>`)
     .join("");
 
   return `<div class="customer${qty ? " has-cart" : ""}">

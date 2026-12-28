@@ -29,6 +29,8 @@ create table if not exists public.pos_settings (
   store_id text primary key default 'default',
   table_count integer not null default 8 check (table_count between 1 and 50),
   disabled_noodles jsonb not null default '[]'::jsonb,
+  categories jsonb,
+  multi_noodle_categories jsonb,
   staff_pin_hash text,
   archived_summary jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
@@ -36,6 +38,12 @@ create table if not exists public.pos_settings (
 
 alter table public.pos_settings
   add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
+
+alter table public.pos_settings
+  add column if not exists categories jsonb;
+
+alter table public.pos_settings
+  add column if not exists multi_noodle_categories jsonb;
 
 alter table public.pos_settings
   add column if not exists staff_pin_hash text;
@@ -366,6 +374,8 @@ declare
   v_store_id text;
   v_table_count integer;
   v_disabled_noodles jsonb := '[]'::jsonb;
+  v_multi_noodle_categories jsonb := null;
+  v_max_noodles integer := 2;
   v_raw_table text;
   v_table_num integer;
   v_table_no text;
@@ -385,6 +395,11 @@ declare
   v_raw_noodle text;
   v_noodle text;
   v_noodle_label text;
+  v_noodles jsonb;
+  v_noodle_labels jsonb;
+  v_noodle_candidates jsonb;
+  v_resolved_noodle text;
+  v_resolved_noodle_label text;
   v_custom_opt jsonb;
   v_raw_meat text;
   v_meat text;
@@ -410,15 +425,18 @@ begin
     end if;
   end if;
 
-  -- Load table_count bounds and disabled_noodles from pos_settings (fallback to default 8)
-  select table_count, coalesce(disabled_noodles, '[]'::jsonb)
-    into v_table_count, v_disabled_noodles
+  -- Load table_count bounds, disabled_noodles, and multi_noodle_categories from pos_settings (fallback to default 8)
+  select table_count,
+         coalesce(disabled_noodles, '[]'::jsonb),
+         coalesce(multi_noodle_categories, archived_summary->'_multiNoodleCategories')
+    into v_table_count, v_disabled_noodles, v_multi_noodle_categories
     from public.pos_settings
    where store_id = v_store_id;
 
   if not found or v_table_count is null then
     v_table_count := 8;
     v_disabled_noodles := '[]'::jsonb;
+    v_multi_noodle_categories := null;
   end if;
 
   -- Validate table number within 1..table_count and normalize to 2-digit text ('01'..'50')
@@ -563,47 +581,96 @@ begin
       v_unit_price := round((v_menu.price)::numeric, 2);
     end if;
 
-    -- Sanitize noodle choice (only when menu.has_noodle = true)
+    -- Sanitize noodle choices (up to 2 distinct noodles when menu.has_noodle = true)
+    v_noodle := null;
     v_noodle_label := null;
+    v_noodles := '[]'::jsonb;
+    v_noodle_labels := '{}'::jsonb;
     if v_menu.has_noodle then
-      v_raw_noodle := btrim(coalesce(v_item->>'noodle', ''));
-      v_custom_opt := null;
-      if lower(v_raw_noodle) in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then
-        v_noodle := lower(v_raw_noodle);
+      v_max_noodles := case
+        when jsonb_typeof(v_multi_noodle_categories) = 'array' then
+          case when v_multi_noodle_categories ? v_menu.category then 2 else 1 end
+        else 2
+      end;
+      if jsonb_typeof(v_item->'noodles') = 'array' and jsonb_array_length(v_item->'noodles') > 0 then
+        v_noodle_candidates := v_item->'noodles';
       else
-        select elem into v_custom_opt
-          from jsonb_array_elements(
-            case
-              when jsonb_typeof(v_menu.custom_noodles) = 'array' and jsonb_array_length(v_menu.custom_noodles) > 0 then v_menu.custom_noodles
-              when jsonb_typeof(v_menu.i18n->'_customNoodles') = 'array' then v_menu.i18n->'_customNoodles'
-              else '[]'::jsonb
-            end
-          ) as elem
-         where elem->>'id' = v_raw_noodle
-         limit 1;
-        if v_custom_opt is not null then
-          v_noodle := v_raw_noodle;
-          v_noodle_label := left(btrim(coalesce(v_custom_opt->>'label', '')), 40);
+        v_noodle_candidates := jsonb_build_array(coalesce(v_item->>'noodle', ''));
+      end if;
+
+      for v_raw_noodle in
+        select btrim(elem)
+          from jsonb_array_elements_text(v_noodle_candidates) as elem
+         where btrim(elem) <> ''
+      loop
+        exit when jsonb_array_length(v_noodles) >= v_max_noodles;
+        v_resolved_noodle := null;
+        v_resolved_noodle_label := null;
+        v_custom_opt := null;
+
+        if lower(v_raw_noodle) in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then
+          v_resolved_noodle := lower(v_raw_noodle);
         else
-          v_noodle := 'sen-lek';
+          select elem into v_custom_opt
+            from jsonb_array_elements(
+              case
+                when jsonb_typeof(v_menu.custom_noodles) = 'array' and jsonb_array_length(v_menu.custom_noodles) > 0 then v_menu.custom_noodles
+                when jsonb_typeof(v_menu.i18n->'_customNoodles') = 'array' then v_menu.i18n->'_customNoodles'
+                else '[]'::jsonb
+              end
+            ) as elem
+           where elem->>'id' = v_raw_noodle
+           limit 1;
+          if v_custom_opt is not null then
+            v_resolved_noodle := v_raw_noodle;
+            v_resolved_noodle_label := left(btrim(coalesce(v_custom_opt->>'label', '')), 40);
+          end if;
         end if;
+
+        if v_resolved_noodle is not null and not (v_noodles ? v_resolved_noodle) then
+          if (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_resolved_noodle)
+             or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_resolved_noodle) then
+            raise exception 'Noodle type "%" is not available for this item', v_resolved_noodle
+              using errcode = 'P0002';
+          end if;
+          if (jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_resolved_noodle)
+             or (jsonb_typeof(v_menu.i18n->'_disabledNoodles') = 'array' and (v_menu.i18n->'_disabledNoodles') ? v_resolved_noodle) then
+            raise exception 'Noodle type "%" is currently sold out for this item', v_resolved_noodle
+              using errcode = 'P0002';
+          end if;
+          if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_resolved_noodle then
+            raise exception 'Noodle type "%" is currently sold out', v_resolved_noodle
+              using errcode = 'P0002';
+          end if;
+
+          v_noodles := v_noodles || jsonb_build_array(to_jsonb(v_resolved_noodle));
+          if v_resolved_noodle_label is not null and v_resolved_noodle_label <> '' then
+            v_noodle_labels := v_noodle_labels || jsonb_build_object(v_resolved_noodle, v_resolved_noodle_label);
+          end if;
+        end if;
+      end loop;
+
+      if jsonb_array_length(v_noodles) = 0 then
+        v_resolved_noodle := 'sen-lek';
+        if (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_resolved_noodle)
+           or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_resolved_noodle) then
+          raise exception 'Noodle type "%" is not available for this item', v_resolved_noodle
+            using errcode = 'P0002';
+        end if;
+        if (jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_resolved_noodle)
+           or (jsonb_typeof(v_menu.i18n->'_disabledNoodles') = 'array' and (v_menu.i18n->'_disabledNoodles') ? v_resolved_noodle) then
+          raise exception 'Noodle type "%" is currently sold out for this item', v_resolved_noodle
+            using errcode = 'P0002';
+        end if;
+        if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_resolved_noodle then
+          raise exception 'Noodle type "%" is currently sold out', v_resolved_noodle
+            using errcode = 'P0002';
+        end if;
+        v_noodles := jsonb_build_array(to_jsonb(v_resolved_noodle));
       end if;
-      if (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_noodle)
-         or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_noodle) then
-        raise exception 'Noodle type "%" is not available for this item', v_noodle
-          using errcode = 'P0002';
-      end if;
-      if (jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_noodle)
-         or (jsonb_typeof(v_menu.i18n->'_disabledNoodles') = 'array' and (v_menu.i18n->'_disabledNoodles') ? v_noodle) then
-        raise exception 'Noodle type "%" is currently sold out for this item', v_noodle
-          using errcode = 'P0002';
-      end if;
-      if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_noodle then
-        raise exception 'Noodle type "%" is currently sold out', v_noodle
-          using errcode = 'P0002';
-      end if;
-    else
-      v_noodle := null;
+
+      v_noodle := v_noodles->>0;
+      v_noodle_label := nullif(v_noodle_labels->>v_noodle, '');
     end if;
 
     -- Sanitize options array (max 20 non-empty strings, max 100 chars each), stripping internal tokens
@@ -622,6 +689,8 @@ begin
           end if;
         elsif lower(v_opt_text) = 'noodle:gaolao'
            or lower(v_opt_text) like 'cnoodle:%'
+           or lower(v_opt_text) like 'noodle2:%'
+           or lower(v_opt_text) like 'cnoodle2:%'
            or lower(v_opt_text) like 'csize:%' then
           null;
         else
@@ -661,8 +730,14 @@ begin
     if v_size_label is not null and v_size_label <> '' then
       v_clean_item := v_clean_item || jsonb_build_object('sizeLabel', v_size_label);
     end if;
+    if v_noodles is not null and jsonb_array_length(v_noodles) > 0 then
+      v_clean_item := v_clean_item || jsonb_build_object('noodles', v_noodles);
+    end if;
     if v_noodle_label is not null and v_noodle_label <> '' then
       v_clean_item := v_clean_item || jsonb_build_object('noodleLabel', v_noodle_label);
+    end if;
+    if v_noodle_labels is not null and v_noodle_labels <> '{}'::jsonb then
+      v_clean_item := v_clean_item || jsonb_build_object('noodleLabels', v_noodle_labels);
     end if;
 
     if v_menu.image_url is not null and btrim(v_menu.image_url) <> '' then

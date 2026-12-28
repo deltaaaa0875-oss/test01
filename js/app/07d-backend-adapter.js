@@ -26,12 +26,16 @@ create table if not exists public.pos_settings (
   store_id text primary key default 'default',
   table_count integer not null default 8 check (table_count between 1 and 50),
   disabled_noodles jsonb not null default '[]'::jsonb,
+  categories jsonb,
+  multi_noodle_categories jsonb,
   staff_pin_hash text,
   archived_summary jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
 alter table public.pos_settings add column if not exists disabled_noodles jsonb not null default '[]'::jsonb;
+alter table public.pos_settings add column if not exists categories jsonb;
+alter table public.pos_settings add column if not exists multi_noodle_categories jsonb;
 alter table public.pos_settings add column if not exists staff_pin_hash text;
 
 insert into public.pos_settings (store_id, table_count, archived_summary)
@@ -146,6 +150,8 @@ declare
   v_store_id text := coalesce(nullif(btrim(p_store_id), ''), 'default');
   v_table_count integer := 8;
   v_disabled_noodles jsonb := '[]'::jsonb;
+  v_multi_noodle_categories jsonb := null;
+  v_max_noodles integer := 2;
   v_table_num integer;
   v_table_no text;
   v_existing public.pos_orders%rowtype;
@@ -159,6 +165,13 @@ declare
   v_custom_price_text text;
   v_unit_price numeric(10,2);
   v_noodle text;
+  v_noodles jsonb;
+  v_noodle_labels jsonb;
+  v_noodle_candidates jsonb;
+  v_raw_noodle text;
+  v_resolved_noodle text;
+  v_resolved_noodle_label text;
+  v_custom_opt jsonb;
   v_raw_meat text;
   v_meat text;
   v_opt_text text;
@@ -170,10 +183,12 @@ begin
     if found then return to_jsonb(v_existing); end if;
   end if;
 
-  select coalesce(table_count, 8), coalesce(disabled_noodles, '[]'::jsonb)
-    into v_table_count, v_disabled_noodles
+  select coalesce(table_count, 8),
+         coalesce(disabled_noodles, '[]'::jsonb),
+         coalesce(multi_noodle_categories, archived_summary->'_multiNoodleCategories')
+    into v_table_count, v_disabled_noodles, v_multi_noodle_categories
     from public.pos_settings where store_id = v_store_id;
-  if not found then v_table_count := 8; v_disabled_noodles := '[]'::jsonb; end if;
+  if not found then v_table_count := 8; v_disabled_noodles := '[]'::jsonb; v_multi_noodle_categories := null; end if;
 
   if btrim(coalesce(p_table_no, '')) !~ '^\\d{1,2}$' then
     raise exception 'Invalid table number' using errcode = '22023';
@@ -213,18 +228,77 @@ begin
     else
       v_size := null; v_size_extra := 0; v_unit_price := round((v_menu.price)::numeric, 2);
     end if;
-    v_noodle := case when v_menu.has_noodle then (case when lower(coalesce(v_item->>'noodle', '')) in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then lower(v_item->>'noodle') else 'sen-lek' end) else null end;
-    if v_noodle is not null and (
-      (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_noodle)
-      or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_noodle)
-    ) then
-      raise exception 'Noodle type not available for this item' using errcode = 'P0002';
-    end if;
-    if v_noodle is not null and jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_noodle then
-      raise exception 'Noodle type sold out for this item' using errcode = 'P0002';
-    end if;
-    if v_noodle is not null and jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_noodle then
-      raise exception 'Noodle type sold out' using errcode = 'P0002';
+    v_noodle := null;
+    v_noodles := '[]'::jsonb;
+    v_noodle_labels := '{}'::jsonb;
+    if v_menu.has_noodle then
+      v_max_noodles := case
+        when jsonb_typeof(v_multi_noodle_categories) = 'array' then
+          case when v_multi_noodle_categories ? v_menu.category then 2 else 1 end
+        else 2
+      end;
+      if jsonb_typeof(v_item->'noodles') = 'array' and jsonb_array_length(v_item->'noodles') > 0 then
+        v_noodle_candidates := v_item->'noodles';
+      else
+        v_noodle_candidates := jsonb_build_array(coalesce(v_item->>'noodle', ''));
+      end if;
+      for v_raw_noodle in select btrim(elem) from jsonb_array_elements_text(v_noodle_candidates) as elem where btrim(elem) <> '' loop
+        exit when jsonb_array_length(v_noodles) >= v_max_noodles;
+        v_resolved_noodle := null;
+        v_resolved_noodle_label := null;
+        v_custom_opt := null;
+        if lower(v_raw_noodle) in ('sen-lek', 'sen-mee', 'bamee', 'sen-yai', 'woonsen', 'gaolao') then
+          v_resolved_noodle := lower(v_raw_noodle);
+        else
+          select elem into v_custom_opt
+            from jsonb_array_elements(
+              case
+                when jsonb_typeof(v_menu.custom_noodles) = 'array' and jsonb_array_length(v_menu.custom_noodles) > 0 then v_menu.custom_noodles
+                when jsonb_typeof(v_menu.i18n->'_customNoodles') = 'array' then v_menu.i18n->'_customNoodles'
+                else '[]'::jsonb
+              end
+            ) as elem
+           where elem->>'id' = v_raw_noodle
+           limit 1;
+          if v_custom_opt is not null then
+            v_resolved_noodle := v_raw_noodle;
+            v_resolved_noodle_label := left(btrim(coalesce(v_custom_opt->>'label', '')), 40);
+          end if;
+        end if;
+        if v_resolved_noodle is not null and not (v_noodles ? v_resolved_noodle) then
+          if (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_resolved_noodle)
+             or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_resolved_noodle) then
+            raise exception 'Noodle type not available for this item' using errcode = 'P0002';
+          end if;
+          if (jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_resolved_noodle)
+             or (jsonb_typeof(v_menu.i18n->'_disabledNoodles') = 'array' and (v_menu.i18n->'_disabledNoodles') ? v_resolved_noodle) then
+            raise exception 'Noodle type sold out for this item' using errcode = 'P0002';
+          end if;
+          if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_resolved_noodle then
+            raise exception 'Noodle type sold out' using errcode = 'P0002';
+          end if;
+          v_noodles := v_noodles || jsonb_build_array(to_jsonb(v_resolved_noodle));
+          if v_resolved_noodle_label is not null and v_resolved_noodle_label <> '' then
+            v_noodle_labels := v_noodle_labels || jsonb_build_object(v_resolved_noodle, v_resolved_noodle_label);
+          end if;
+        end if;
+      end loop;
+      if jsonb_array_length(v_noodles) = 0 then
+        v_resolved_noodle := 'sen-lek';
+        if (jsonb_typeof(v_menu.hidden_noodles) = 'array' and v_menu.hidden_noodles ? v_resolved_noodle)
+           or (jsonb_typeof(v_menu.i18n->'_hiddenNoodles') = 'array' and (v_menu.i18n->'_hiddenNoodles') ? v_resolved_noodle) then
+          raise exception 'Noodle type not available for this item' using errcode = 'P0002';
+        end if;
+        if (jsonb_typeof(v_menu.disabled_noodles) = 'array' and v_menu.disabled_noodles ? v_resolved_noodle)
+           or (jsonb_typeof(v_menu.i18n->'_disabledNoodles') = 'array' and (v_menu.i18n->'_disabledNoodles') ? v_resolved_noodle) then
+          raise exception 'Noodle type sold out for this item' using errcode = 'P0002';
+        end if;
+        if jsonb_typeof(v_disabled_noodles) = 'array' and v_disabled_noodles ? v_resolved_noodle then
+          raise exception 'Noodle type sold out' using errcode = 'P0002';
+        end if;
+        v_noodles := jsonb_build_array(to_jsonb(v_resolved_noodle));
+      end if;
+      v_noodle := v_noodles->>0;
     end if;
     v_raw_meat := lower(btrim(coalesce(v_item->>'meat', '')));
     v_options := '[]'::jsonb;
@@ -232,7 +306,11 @@ begin
       for v_opt_text in select left(btrim(elem), 100) from jsonb_array_elements_text(v_item->'options') as elem where btrim(elem) <> '' limit 20 loop
         if lower(v_opt_text) in ('meat:pork', 'meat:beef') then
           if v_raw_meat = '' then v_raw_meat := substring(lower(v_opt_text) from 6); end if;
-        elsif lower(v_opt_text) = 'noodle:gaolao' then
+        elsif lower(v_opt_text) = 'noodle:gaolao'
+           or lower(v_opt_text) like 'cnoodle:%'
+           or lower(v_opt_text) like 'noodle2:%'
+           or lower(v_opt_text) like 'cnoodle2:%'
+           or lower(v_opt_text) like 'csize:%' then
           null;
         else
           v_options := v_options || jsonb_build_array(to_jsonb(v_opt_text));
@@ -240,12 +318,17 @@ begin
       end loop;
     end if;
     v_meat := case when v_menu.has_meat then (case when v_raw_meat in ('pork', 'beef') then v_raw_meat else 'pork' end) else null end;
-    v_clean := v_clean || jsonb_build_array(jsonb_build_object(
-      'itemId', v_menu.id, 'name', v_menu.name, 'price', v_unit_price,
-      'image', v_menu.image, 'qty', v_qty, 'takeaway', coalesce((v_item->>'takeaway')::boolean, false),
-      'size', v_size, 'noodle', v_noodle, 'meat', v_meat, 'options', v_options,
-      'note', left(btrim(coalesce(v_item->>'note', '')), 300)
-    ));
+    v_clean := v_clean || jsonb_build_array(
+      jsonb_build_object(
+        'itemId', v_menu.id, 'name', v_menu.name, 'price', v_unit_price,
+        'image', v_menu.image, 'qty', v_qty, 'takeaway', coalesce((v_item->>'takeaway')::boolean, false),
+        'size', v_size, 'noodle', v_noodle, 'meat', v_meat, 'options', v_options,
+        'note', left(btrim(coalesce(v_item->>'note', '')), 300)
+      )
+      || case when jsonb_array_length(v_noodles) > 0 then jsonb_build_object('noodles', v_noodles) else '{}'::jsonb end
+      || case when v_noodle is not null and coalesce(v_noodle_labels->>v_noodle, '') <> '' then jsonb_build_object('noodleLabel', v_noodle_labels->>v_noodle) else '{}'::jsonb end
+      || case when v_noodle_labels <> '{}'::jsonb then jsonb_build_object('noodleLabels', v_noodle_labels) else '{}'::jsonb end
+    );
   end loop;
 
   insert into public.pos_orders (store_id, client_ref, table_no, status, items, created_at)
@@ -675,6 +758,8 @@ function canonicalSettingsSignature(state) {
   return JSON.stringify({
     tableCount: clampTableCount(state?.settings?.tableCount ?? DEFAULT_TABLE_COUNT),
     disabledNoodles: getDisabledNoodles(state),
+    categories: getCategories(state),
+    multiNoodleCategories: getMultiNoodleCategories(state),
     staffPinHash: normalizePinHash(state?.settings?.staffPinHash),
     archivedSummary: {
       orderCount: Math.max(0, Math.floor(Number(archived.orderCount) || 0)),
@@ -807,6 +892,8 @@ function isMissingColumnError(err, columnName) {
 
 const supabaseLegacyCols = {
   disabledNoodles: false,
+  categories: false,
+  multiNoodleCategories: false,
   staffPinHash: false,
   hasMeat: false,
   menuDisabledNoodles: false,
@@ -830,6 +917,16 @@ function prepareSettingsRow(row) {
     delete next.disabled_noodles;
     archivedMutated = true;
   }
+  if (supabaseLegacyCols.categories && "categories" in next) {
+    archived._categories = normalizeCategories(next.categories);
+    delete next.categories;
+    archivedMutated = true;
+  }
+  if (supabaseLegacyCols.multiNoodleCategories && "multi_noodle_categories" in next) {
+    archived._multiNoodleCategories = normalizeMultiNoodleCategories(next.multi_noodle_categories);
+    delete next.multi_noodle_categories;
+    archivedMutated = true;
+  }
   if (supabaseLegacyCols.staffPinHash && "staff_pin_hash" in next) {
     const cleanPin = normalizePinHash(next.staff_pin_hash);
     if (cleanPin) archived._staffPinHash = cleanPin;
@@ -850,24 +947,38 @@ function toLegacySettingsRow(row) {
   if ("disabled_noodles" in (row || {})) {
     archived._disabledNoodles = normalizeDisabledNoodles(row?.disabled_noodles);
   }
+  if ("categories" in (row || {})) {
+    archived._categories = normalizeCategories(row?.categories);
+  }
+  if ("multi_noodle_categories" in (row || {})) {
+    archived._multiNoodleCategories = normalizeMultiNoodleCategories(row?.multi_noodle_categories);
+  }
   if ("staff_pin_hash" in (row || {})) {
     const cleanPin = normalizePinHash(row?.staff_pin_hash);
     if (cleanPin) archived._staffPinHash = cleanPin;
     else delete archived._staffPinHash;
   }
-  const { disabled_noodles: _ignoredNoodles, staff_pin_hash: _ignoredPin, ...rest } = row || {};
+  const { disabled_noodles: _ignoredNoodles, categories: _ignoredCategories, multi_noodle_categories: _ignoredMultiCats, staff_pin_hash: _ignoredPin, ...rest } = row || {};
   return { ...rest, archived_summary: archived };
 }
 
 async function upsertSupabaseSettingsRow(sb, row) {
   let res = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const payload = prepareSettingsRow(row);
     res = await sb.from("pos_settings").upsert(payload, { onConflict: "store_id" });
     if (!res?.error) return res;
     let retried = false;
     if (!supabaseLegacyCols.disabledNoodles && isMissingColumnError(res.error, "disabled_noodles")) {
       supabaseLegacyCols.disabledNoodles = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.categories && isMissingColumnError(res.error, "categories")) {
+      supabaseLegacyCols.categories = true;
+      retried = true;
+    }
+    if (!supabaseLegacyCols.multiNoodleCategories && isMissingColumnError(res.error, "multi_noodle_categories")) {
+      supabaseLegacyCols.multiNoodleCategories = true;
       retried = true;
     }
     if (!supabaseLegacyCols.staffPinHash && isMissingColumnError(res.error, "staff_pin_hash")) {
@@ -1034,6 +1145,8 @@ function settingsToDbRow(state, storeId = "default") {
     store_id: String(storeId || "default"),
     table_count: clampTableCount(state?.settings?.tableCount ?? DEFAULT_TABLE_COUNT),
     disabled_noodles: getDisabledNoodles(state),
+    categories: getCategories(state),
+    multi_noodle_categories: getMultiNoodleCategories(state),
     staff_pin_hash: normalizePinHash(state?.settings?.staffPinHash) || null,
     archived_summary: state?.archivedSummary && typeof state.archivedSummary === "object"
       ? { ...defaultArchivedSummary(), ...state.archivedSummary }
@@ -1046,15 +1159,29 @@ function settingsFromDbRow(row) {
     ? { ...row.archived_summary }
     : {};
   const fallbackDisabled = rawArchived._disabledNoodles;
+  const fallbackCategories = rawArchived._categories;
+  const fallbackMultiCats = rawArchived._multiNoodleCategories;
   const fallbackPinHash = rawArchived._staffPinHash;
   delete rawArchived._disabledNoodles;
+  delete rawArchived._categories;
+  delete rawArchived._multiNoodleCategories;
   delete rawArchived._staffPinHash;
   const archived = { ...defaultArchivedSummary(), ...rawArchived };
   const rawDisabled = row?.disabled_noodles ?? row?.disabledNoodles ?? fallbackDisabled;
+  const rawCategories = row?.categories ?? fallbackCategories;
+  const parsedCategories = Array.isArray(rawCategories)
+    ? normalizeCategories(rawCategories, { fallbackToDefault: false })
+    : [];
+  const rawMultiCats = row?.multi_noodle_categories ?? row?.multiNoodleCategories ?? fallbackMultiCats;
+  const parsedMultiCats = Array.isArray(rawMultiCats)
+    ? normalizeMultiNoodleCategories(rawMultiCats, parsedCategories.length > 0 ? parsedCategories : null)
+    : undefined;
   const rawPinHash = row?.staff_pin_hash ?? row?.staffPinHash ?? fallbackPinHash;
   return {
     tableCount: clampTableCount(row?.table_count ?? DEFAULT_TABLE_COUNT),
     disabledNoodles: normalizeDisabledNoodles(rawDisabled),
+    categories: parsedCategories.length > 0 ? parsedCategories : undefined,
+    multiNoodleCategories: parsedMultiCats,
     staffPinHash: normalizePinHash(rawPinHash),
     archivedSummary: archived
   };
@@ -1062,11 +1189,14 @@ function settingsFromDbRow(row) {
 
 function menuItemToDbRow(item, storeId = "default", sortOrder = 0) {
   const parsedOrder = Number.isInteger(item?.sortOrder) ? item.sortOrder : sortOrder;
+  const cleanCategory = typeof item?.category === "string" && item.category.trim()
+    ? item.category.trim().slice(0, MAX_CATEGORY_NAME_LEN)
+    : DEFAULT_CATEGORIES[0];
   return {
     id: String(item.id),
     store_id: String(storeId || "default"),
     name: String(item.name || "").trim(),
-    category: categories.includes(item.category) ? item.category : categories[0],
+    category: cleanCategory,
     price: Math.max(1, safeMoneyRound(item.price)),
     description: String(item.description || ""),
     image: Number.isInteger(item.image) ? item.image : null,
@@ -1114,10 +1244,13 @@ function menuItemFromDbRow(row) {
   const customSizes = normalizeCustomSizes(row.custom_sizes ?? row.customSizes ?? legacyCustomSizes);
   const hiddenNoodles = normalizeHiddenNoodles(row.hidden_noodles ?? row.hiddenNoodles ?? legacyHiddenNoodles);
   const hiddenSizes = normalizeHiddenSizes(row.hidden_sizes ?? row.hiddenSizes ?? legacyHiddenSizes);
+  const cleanCategory = typeof row?.category === "string" && row.category.trim()
+    ? row.category.trim().slice(0, MAX_CATEGORY_NAME_LEN)
+    : DEFAULT_CATEGORIES[0];
   const item = {
     id: String(row.id),
     name: String(row.name || ""),
-    category: categories.includes(row.category) ? row.category : categories[0],
+    category: cleanCategory,
     price: parsedPrice,
     description: String(row.description || ""),
     image: Number.isInteger(imgNum) ? imgNum : null,
@@ -1180,13 +1313,16 @@ function orderFromDbRow(row) {
     status: row?.status || "new",
     items: (Array.isArray(row?.items) ? row.items : []).map(it => {
       if (!it || typeof it !== "object") return it;
-      const { meat, noodleOverride, noodleLabelOverride, sizeOverride, sizeLabelOverride, options } = normalizeOrderItemMeat(it);
-      const resolvedNoodleLabel = noodleLabelOverride || (typeof it.noodleLabel === "string" && it.noodleLabel.trim() ? it.noodleLabel.trim().slice(0, 40) : null);
+      const parsed = normalizeOrderItemMeat(it);
+      const { meat, sizeOverride, sizeLabelOverride, options } = parsed;
+      const { noodle, noodles, noodleLabel, noodleLabels } = extractOrderItemNoodles(it, parsed);
       const resolvedSizeLabel = sizeLabelOverride || (typeof it.sizeLabel === "string" && it.sizeLabel.trim() ? it.sizeLabel.trim().slice(0, 40) : null);
       return {
         ...it,
-        ...(noodleOverride ? { noodle: noodleOverride } : {}),
-        ...(resolvedNoodleLabel ? { noodleLabel: resolvedNoodleLabel } : {}),
+        ...(noodle ? { noodle } : {}),
+        ...(noodles.length ? { noodles } : {}),
+        ...(noodleLabel ? { noodleLabel } : {}),
+        ...(noodleLabels ? { noodleLabels } : {}),
         ...(sizeOverride ? { size: sizeOverride } : {}),
         ...(resolvedSizeLabel ? { sizeLabel: resolvedSizeLabel } : {}),
         meat,
@@ -1516,6 +1652,9 @@ function mergeHydratedState(currentCached, remoteData, pendingSets) {
   const current = validateAndMigrateState(currentCached);
   const { pendingOrderIds, pendingClientRefs, pendingMenuIds, pendingSettings } = pendingSets;
 
+  const mergedCategories = Array.isArray(remoteData.categories) && remoteData.categories.length > 0
+    ? normalizeCategories(remoteData.categories)
+    : getCategories(current);
   const settings = pendingSettings
     ? structuredClone(current.settings)
     : {
@@ -1523,6 +1662,10 @@ function mergeHydratedState(currentCached, remoteData, pendingSets) {
         disabledNoodles: Array.isArray(remoteData.disabledNoodles)
           ? normalizeDisabledNoodles(remoteData.disabledNoodles)
           : getDisabledNoodles(current),
+        categories: mergedCategories,
+        multiNoodleCategories: Array.isArray(remoteData.multiNoodleCategories)
+          ? normalizeMultiNoodleCategories(remoteData.multiNoodleCategories, mergedCategories)
+          : normalizeMultiNoodleCategories(getMultiNoodleCategories(current), mergedCategories),
         staffPinHash: normalizePinHash(remoteData.staffPinHash) || normalizePinHash(current.settings?.staffPinHash)
       };
   const archivedSummary = pendingSettings
@@ -1724,10 +1867,15 @@ function createSupabaseAdapter(rawCfg) {
       if (pending.pendingSettings || !newRow) return;
       if (newRow.store_id && String(newRow.store_id) !== config.storeId) return;
       const mapped = settingsFromDbRow(newRow);
+      const nextCats = Array.isArray(mapped.categories) && mapped.categories.length > 0
+        ? mapped.categories
+        : getCategories(next);
       next.settings = {
         ...(next.settings || {}),
         tableCount: mapped.tableCount,
         disabledNoodles: mapped.disabledNoodles,
+        ...(Array.isArray(mapped.categories) && mapped.categories.length > 0 ? { categories: mapped.categories } : {}),
+        ...(Array.isArray(mapped.multiNoodleCategories) ? { multiNoodleCategories: normalizeMultiNoodleCategories(mapped.multiNoodleCategories, nextCats) } : {}),
         ...(mapped.staffPinHash ? { staffPinHash: mapped.staffPinHash } : {})
       };
       next.archivedSummary = mapped.archivedSummary;
@@ -1908,17 +2056,26 @@ function createSupabaseAdapter(rawCfg) {
 
     const rpcItems = items.map(it => {
       if (!it || typeof it !== "object") return it;
+      const selectedNoodles = getSelectedNoodles(it);
+      const n1 = selectedNoodles[0] || null;
+      const n2 = selectedNoodles[1] || null;
+      const n1Label = (n1 && it.noodleLabels?.[n1]) || (n1 === it.noodle ? it.noodleLabel : null) || null;
+      const n2Label = (n2 && it.noodleLabels?.[n2]) || null;
       const needMeatToken = Boolean(it.meat && meatMap[it.meat]);
-      const needGaolaoToken = it.noodle === "gaolao";
-      const needCustomNoodleToken = Boolean(it.noodleLabel && it.noodle && !noodleMap[it.noodle]);
+      const needGaolaoToken = n1 === "gaolao";
+      const needCustomNoodleToken = Boolean(n1Label && n1 && !noodleMap[n1]);
+      const needSecondNoodleToken = Boolean(n2 && noodleMap[n2]);
+      const needSecondCustomNoodleToken = Boolean(n2 && !noodleMap[n2] && n2Label);
       const needCustomSizeToken = Boolean(it.sizeLabel && it.size && !sizeMap[it.size]);
-      if (!needMeatToken && !needGaolaoToken && !needCustomNoodleToken && !needCustomSizeToken) return it;
+      if (!needMeatToken && !needGaolaoToken && !needCustomNoodleToken && !needSecondNoodleToken && !needSecondCustomNoodleToken && !needCustomSizeToken) return it;
       const opts = Array.isArray(it.options)
-        ? it.options.filter(o => !/^(meat:(pork|beef)|noodle:gaolao|cnoodle:|csize:)/i.test(String(o || "").trim()))
+        ? it.options.filter(o => !/^(meat:(pork|beef)|noodle:gaolao|cnoodle:|noodle2:|cnoodle2:|csize:)/i.test(String(o || "").trim()))
         : [];
       if (needMeatToken) opts.push(`meat:${it.meat}`);
       if (needGaolaoToken) opts.push("noodle:gaolao");
-      if (needCustomNoodleToken) opts.push(`cnoodle:${it.noodle}:${it.noodleLabel}`);
+      if (needCustomNoodleToken) opts.push(`cnoodle:${n1}:${n1Label}`);
+      if (needSecondNoodleToken) opts.push(`noodle2:${n2}`);
+      if (needSecondCustomNoodleToken) opts.push(`cnoodle2:${n2}:${n2Label}`);
       if (needCustomSizeToken) opts.push(`csize:${it.size}:${it.sizeLabel}`);
       return { ...it, options: opts };
     });
@@ -2077,6 +2234,8 @@ function createSupabaseAdapter(rawCfg) {
       const hydrated = mergeHydratedState(cachedState, {
         tableCount: mappedSettings?.tableCount,
         disabledNoodles: mappedSettings?.disabledNoodles,
+        categories: mappedSettings?.categories,
+        multiNoodleCategories: mappedSettings?.multiNoodleCategories,
         staffPinHash: mappedSettings?.staffPinHash,
         archivedSummary: mappedSettings?.archivedSummary,
         menu: mappedMenu,
@@ -2369,10 +2528,15 @@ function createSupabaseAdapter(rawCfg) {
       const hash = normalizePinHash(mapped?.staffPinHash);
       if (hash) {
         const next = structuredClone(cachedState);
+        const nextCats = Array.isArray(mapped.categories) && mapped.categories.length > 0
+          ? mapped.categories
+          : getCategories(next);
         next.settings = {
           ...(next.settings || {}),
           tableCount: mapped.tableCount,
           disabledNoodles: mapped.disabledNoodles,
+          ...(Array.isArray(mapped.categories) && mapped.categories.length > 0 ? { categories: mapped.categories } : {}),
+          ...(Array.isArray(mapped.multiNoodleCategories) ? { multiNoodleCategories: normalizeMultiNoodleCategories(mapped.multiNoodleCategories, nextCats) } : {}),
           staffPinHash: hash
         };
         next.archivedSummary = mapped.archivedSummary;
@@ -2479,6 +2643,14 @@ function createRestAdapter(rawCfg) {
     const settingsSrc = src.settings || src.pos_settings || null;
     const tableCount = settingsSrc?.tableCount ?? settingsSrc?.table_count ?? src.tableCount;
     const disabledNoodles = settingsSrc?.disabledNoodles ?? settingsSrc?.disabled_noodles ?? src.disabledNoodles;
+    const rawCategories = settingsSrc?.categories ?? src.categories;
+    const parsedCategories = Array.isArray(rawCategories)
+      ? normalizeCategories(rawCategories, { fallbackToDefault: false })
+      : [];
+    const rawMultiCats = settingsSrc?.multiNoodleCategories ?? settingsSrc?.multi_noodle_categories ?? src.multiNoodleCategories;
+    const parsedMultiCats = Array.isArray(rawMultiCats)
+      ? normalizeMultiNoodleCategories(rawMultiCats, parsedCategories.length > 0 ? parsedCategories : null)
+      : undefined;
     const staffPinHash = normalizePinHash(settingsSrc?.staffPinHash ?? settingsSrc?.staff_pin_hash ?? src.staffPinHash);
     const archivedSummary = src.archivedSummary ?? settingsSrc?.archivedSummary ?? settingsSrc?.archived_summary;
     const rawMenu = Array.isArray(src.menu) ? src.menu : (Array.isArray(src.pos_menu_items) ? src.pos_menu_items : []);
@@ -2487,6 +2659,8 @@ function createRestAdapter(rawCfg) {
     return {
       tableCount: tableCount != null ? clampTableCount(tableCount) : undefined,
       disabledNoodles: Array.isArray(disabledNoodles) ? normalizeDisabledNoodles(disabledNoodles) : undefined,
+      categories: parsedCategories.length > 0 ? parsedCategories : undefined,
+      multiNoodleCategories: parsedMultiCats,
       staffPinHash: staffPinHash || undefined,
       archivedSummary: archivedSummary && typeof archivedSummary === "object"
         ? { ...defaultArchivedSummary(), ...archivedSummary }

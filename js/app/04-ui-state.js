@@ -22,6 +22,7 @@ const ui = {
   staffCart: initialStaffCartData.lines,
 
   // Menu management
+  menuCategory: "all",
   menuQuery: "",
   uploadInProgress: false,
 

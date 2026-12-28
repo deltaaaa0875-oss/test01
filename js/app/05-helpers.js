@@ -213,13 +213,31 @@ function resolveCart(state, list) {
       const sizeLabel = resolvedSizeOpt?.custom ? resolvedSizeOpt.label : null;
       const sizeUnavailable = Boolean(needSize && (!size || !isSizeAvailableForItem(item, size)));
       const needNoodle = supportsNoodle(item) && getItemNoodleOptions(item).length > 0;
-      const noodleOpt = needNoodle && line.noodle ? findItemNoodleOption(item, line.noodle) : null;
-      const noodle = needNoodle
-        ? (noodleOpt ? noodleOpt.id : getDefaultNoodleForItem(item))
-        : null;
-      const resolvedNoodleOpt = noodle ? findItemNoodleOption(item, noodle) : null;
-      const noodleLabel = resolvedNoodleOpt?.custom ? resolvedNoodleOpt.label : null;
-      const noodleUnavailable = Boolean(needNoodle && (!noodle || !isNoodleAvailableForItem(item, noodle)));
+      let noodles = [];
+      let noodleLabels = null;
+      let unavailableNoodles = [];
+      if (needNoodle) {
+        const maxChoices = typeof getMaxNoodleChoicesForItem === "function"
+          ? getMaxNoodleChoicesForItem(state, item)
+          : MAX_NOODLE_CHOICES;
+        const rawNoodles = getSelectedNoodles(line).filter(id => Boolean(findItemNoodleOption(item, id)));
+        if (rawNoodles.length > 0) {
+          noodles = rawNoodles.slice(0, maxChoices);
+        } else {
+          const def = getDefaultNoodleForItem(item);
+          noodles = def ? [def] : [];
+        }
+        const labels = {};
+        for (const nId of noodles) {
+          const opt = findItemNoodleOption(item, nId);
+          if (opt?.custom && opt.label) labels[nId] = opt.label;
+        }
+        if (Object.keys(labels).length) noodleLabels = labels;
+        unavailableNoodles = noodles.filter(id => !isNoodleAvailableForItem(item, id));
+      }
+      const noodle = noodles[0] || null;
+      const noodleLabel = (noodle && noodleLabels?.[noodle]) || null;
+      const noodleUnavailable = Boolean(needNoodle && (noodles.length === 0 || unavailableNoodles.length > 0));
       const meat = supportsMeat(item) ? (line.meat && meatMap[line.meat] ? line.meat : "pork") : null;
       return {
         ...item,
@@ -232,8 +250,11 @@ function resolveCart(state, list) {
         sizeLabel,
         sizeUnavailable,
         noodle,
+        noodles,
         noodleLabel,
+        noodleLabels,
         noodleUnavailable,
+        unavailableNoodles,
         meat,
         options: line.options || [],
         note: line.note || ""
@@ -250,21 +271,33 @@ function cartQtyForItem(itemId, list = ui.cart) {
 }
 
 function buildOrderItems(chosen) {
-  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
-    itemId: id,
-    name,
-    ...(i18n ? { i18n: structuredClone(i18n) } : {}),
-    price,
-    image: Number.isInteger(image) ? image : null,
-    ...(isValidImageUrl(imageUrl) ? { imageUrl: imageUrl.trim() } : {}),
-    qty,
-    takeaway: Boolean(takeaway),
-    size: size || null,
-    ...(sizeLabel ? { sizeLabel } : {}),
-    noodle: noodle || null,
-    ...(noodleLabel ? { noodleLabel } : {}),
-    meat: meat || null,
-    options: [...(options || [])],
-    note: (note || "").trim()
-  }));
+  return chosen.map(({ id, name, i18n, price, image, imageUrl, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note }) => {
+    const cleanNoodles = normalizeSelectedNoodles(noodles, noodle);
+    const primaryNoodle = cleanNoodles[0] || null;
+    const cleanLabels = normalizeNoodleLabels(noodleLabels, primaryNoodle, noodleLabel);
+    const customLabelsOnly = {};
+    for (const nId of cleanNoodles) {
+      if (!noodleMap[nId] && cleanLabels[nId]) customLabelsOnly[nId] = cleanLabels[nId];
+    }
+    const primaryLabel = (primaryNoodle && customLabelsOnly[primaryNoodle]) || null;
+    return {
+      itemId: id,
+      name,
+      ...(i18n ? { i18n: structuredClone(i18n) } : {}),
+      price,
+      image: Number.isInteger(image) ? image : null,
+      ...(isValidImageUrl(imageUrl) ? { imageUrl: imageUrl.trim() } : {}),
+      qty,
+      takeaway: Boolean(takeaway),
+      size: size || null,
+      ...(sizeLabel ? { sizeLabel } : {}),
+      noodle: primaryNoodle,
+      ...(cleanNoodles.length ? { noodles: cleanNoodles } : {}),
+      ...(primaryLabel ? { noodleLabel: primaryLabel } : {}),
+      ...(Object.keys(customLabelsOnly).length ? { noodleLabels: customLabelsOnly } : {}),
+      meat: meat || null,
+      options: [...(options || [])],
+      note: (note || "").trim()
+    };
+  });
 }

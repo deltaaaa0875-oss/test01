@@ -16,13 +16,18 @@ function renderServingBadge(takeaway, large = false) {
 function renderItemBadges(item, large = false) {
   const cls = large ? "opt-badge is-large" : "opt-badge";
   const parts = [];
-  const noodleText = typeof resolveNoodleLabel === "function"
-    ? resolveNoodleLabel(item)
-    : (item.noodle && noodleMap[item.noodle] ? tNoodle(item.noodle) : (item.noodleLabel || ""));
-  if (noodleText) {
-    const soldOutSuffix = item.noodleUnavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
-    const noodleCls = item.noodleUnavailable ? "opt-noodle is-unavailable" : "opt-noodle";
-    parts.push(`<span class="${cls} ${noodleCls}">${escapeHtml(noodleText)}${soldOutSuffix}</span>`);
+  const noodleEntries = typeof resolveNoodleEntries === "function"
+    ? resolveNoodleEntries(item)
+    : (() => {
+        const text = typeof resolveNoodleLabel === "function"
+          ? resolveNoodleLabel(item)
+          : (item.noodle && noodleMap[item.noodle] ? tNoodle(item.noodle) : (item.noodleLabel || ""));
+        return text ? [{ id: item.noodle || "", label: text, unavailable: Boolean(item.noodleUnavailable) }] : [];
+      })();
+  for (const entry of noodleEntries) {
+    const soldOutSuffix = entry.unavailable ? ` · ${t("noodleSoldOutBadge")}` : "";
+    const noodleCls = entry.unavailable ? "opt-noodle is-unavailable" : "opt-noodle";
+    parts.push(`<span class="${cls} ${noodleCls}">${escapeHtml(entry.label)}${soldOutSuffix}</span>`);
   }
   if (item.meat && meatMap[item.meat]) {
     const meatTone = item.meat === "beef" ? "opt-meat is-beef" : "opt-meat is-pork";

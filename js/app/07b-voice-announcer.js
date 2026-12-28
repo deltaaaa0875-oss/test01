@@ -504,6 +504,7 @@ function inferThaiClassifier(item) {
 
   if (
     item.noodle ||
+    (Array.isArray(item.noodles) && item.noodles.length > 0) ||
     (typeof supportsNoodle === "function" && supportsNoodle(item)) ||
     /ก๋วยเตี๋ยว|เตี๋ยว|บะหมี่|เกาเหลา|ต้มยำ|ซุป|แกง|โจ๊ก|ข้าวต้ม/i.test(thName)
   ) {
@@ -565,10 +566,17 @@ function buildOrderAnnouncementSegments(order, cfg = readVoiceConfig()) {
     const isLast = idx === activeItems.length - 1;
     const qty = Number(item.qty) || 1;
     const name = resolveAnnouncementItemName(item, speechLang);
-    const noodle =
-      (item.noodle && typeof NOODLE_I18N === "object"
-        ? (NOODLE_I18N[item.noodle]?.[speechLang] || "")
-        : "") || item.noodleLabel || "";
+    const selectedNoodles = typeof getSelectedNoodles === "function"
+      ? getSelectedNoodles(item)
+      : (item.noodle ? [item.noodle] : []);
+    const noodleParts = selectedNoodles
+      .map(id => {
+        const mapped = typeof NOODLE_I18N === "object" ? (NOODLE_I18N[id]?.[speechLang] || "") : "";
+        return mapped || item.noodleLabels?.[id] || (id === item.noodle ? item.noodleLabel : "") || "";
+      })
+      .filter(Boolean);
+    const noodleJoiner = speechLang === "en" ? " and " : speechLang === "zh" ? "拼" : " ผสม ";
+    const noodle = noodleParts.length ? noodleParts.join(noodleJoiner) : (item.noodleLabel || "");
     const meat =
       item.meat && typeof MEAT_I18N === "object"
         ? (MEAT_I18N[item.meat]?.[speechLang] || "")

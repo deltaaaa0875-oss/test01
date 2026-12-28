@@ -211,19 +211,28 @@ function buildSheetOrderPayload(order) {
   const syncKey = `${order.status}-${order.id}-${closedAt}`;
   const payKey = order.paymentMethod === "qr" ? "qr" : "cash";
 
-  const items = (order.items || []).map(item => ({
-    itemId: item.itemId || "",
-    name: sanitizeSpreadsheetText(item.name || ""),
-    size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : (item.sizeLabel || ""),
-    noodle: item.noodle && noodleMap[item.noodle] ? noodleMap[item.noodle].label : (item.noodleLabel || ""),
-    meat: item.meat && meatMap[item.meat] ? meatMap[item.meat].label : "",
-    servingType: item.takeaway ? "กลับบ้าน" : "ทานที่ร้าน",
-    qty: Number(item.qty) || 0,
-    unitPrice: roundMoney(item.price),
-    lineTotal: item.voided ? 0 : roundMoney(item.price * item.qty),
-    note: sanitizeSpreadsheetText(item.note || ""),
-    status: item.voided ? "ยกเลิก" : "ปกติ"
-  }));
+  const items = (order.items || []).map(item => {
+    const selectedNoodles = typeof getSelectedNoodles === "function"
+      ? getSelectedNoodles(item)
+      : (item.noodle ? [item.noodle] : []);
+    const noodleStr = selectedNoodles
+      .map(id => (noodleMap[id] ? noodleMap[id].label : (item.noodleLabels?.[id] || (id === item.noodle ? item.noodleLabel : "") || "")))
+      .filter(Boolean)
+      .join(" + ") || (item.noodleLabel || "");
+    return {
+      itemId: item.itemId || "",
+      name: sanitizeSpreadsheetText(item.name || ""),
+      size: item.size && sizeMap[item.size] ? sizeMap[item.size].label : (item.sizeLabel || ""),
+      noodle: sanitizeSpreadsheetText(noodleStr),
+      meat: item.meat && meatMap[item.meat] ? meatMap[item.meat].label : "",
+      servingType: item.takeaway ? "กลับบ้าน" : "ทานที่ร้าน",
+      qty: Number(item.qty) || 0,
+      unitPrice: roundMoney(item.price),
+      lineTotal: item.voided ? 0 : roundMoney(item.price * item.qty),
+      note: sanitizeSpreadsheetText(item.note || ""),
+      status: item.voided ? "ยกเลิก" : "ปกติ"
+    };
+  });
 
   return {
     syncKey,

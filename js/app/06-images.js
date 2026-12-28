@@ -41,11 +41,9 @@ function formatImageUrlLabel(url) {
 
 function resolveItemPhoto(item, state) {
   if (item && isValidImageUrl(item.imageUrl)) return { url: item.imageUrl.trim() };
-  if (item && Number.isInteger(item.image) && item.image >= 0 && item.image < 6) return { sprite: item.image };
   const match = state?.menu?.find(entry => (item?.itemId && entry.id === item.itemId) || entry.name === item?.name);
-  if (match) {
-    if (isValidImageUrl(match.imageUrl)) return { url: match.imageUrl.trim() };
-    if (Number.isInteger(match.image) && match.image >= 0 && match.image < 6) return { sprite: match.image };
+  if (match && isValidImageUrl(match.imageUrl)) {
+    return { url: match.imageUrl.trim() };
   }
   return { empty: true };
 }
@@ -55,9 +53,6 @@ function photo(item, cls = "", state = null) {
   if (resolved.url) {
     const loadMode = /\b(item-modal-photo|cart-thumb)\b/.test(cls) ? "eager" : "lazy";
     return `<div class="food-photo photo-custom is-loading ${cls}" aria-hidden="true"><img src="${escapeHtml(resolved.url)}" alt="" loading="${loadMode}" decoding="async" referrerpolicy="no-referrer"><span class="photo-fallback-icon">${icon("menu")}</span></div>`;
-  }
-  if (Number.isInteger(resolved.sprite)) {
-    return `<div class="food-photo photo-${resolved.sprite} ${cls}" aria-hidden="true"></div>`;
   }
   return `<div class="food-photo photo-empty ${cls}" aria-hidden="true">${icon("menu")}</div>`;
 }
@@ -140,7 +135,7 @@ async function uploadMenuImageFile(file) {
   };
 }
 
-function resetUploadPreviewUI({ clearPreviewSrc = false, selectEmptyRadio = false } = {}) {
+function resetUploadPreviewUI({ clearPreviewSrc = false } = {}) {
   const urlInput = dialog.querySelector("#menu-image-url");
   const preview = dialog.querySelector("#menu-upload-preview");
   const previewImg = dialog.querySelector("#menu-upload-img");
@@ -154,9 +149,5 @@ function resetUploadPreviewUI({ clearPreviewSrc = false, selectEmptyRadio = fals
   if (statusEl) {
     statusEl.textContent = t("uploadPhotoHint");
     statusEl.classList.remove("is-error", "is-success");
-  }
-  if (selectEmptyRadio) {
-    const emptyRadio = dialog.querySelector('#menu-form input[name="image"][value=""]');
-    if (emptyRadio) emptyRadio.checked = true;
   }
 }

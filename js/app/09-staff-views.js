@@ -315,6 +315,10 @@ function tableDetailView(state, tableId) {
 // --- 8.3 Staff Ordering Screen ---
 
 function staffMenuGrid(state) {
+  const activeCats = getCategories(state);
+  if (ui.staffCategory !== "all" && !activeCats.includes(ui.staffCategory)) {
+    ui.staffCategory = "all";
+  }
   const query = ui.staffMenuQuery.trim().toLowerCase();
   const visible = state.menu.filter(item =>
     item.available
@@ -348,9 +352,14 @@ function staffOrderView(state) {
     </button>`;
   }).join("");
 
-  const categoryButtons = ["all", ...categories]
-    .map(catKey => `<button data-action="staff-category" data-value="${catKey}" class="${ui.staffCategory === catKey ? "is-active" : ""}" aria-pressed="${ui.staffCategory === catKey}">${tCategory(catKey)}</button>`)
-    .join("");
+  const activeCats = getCategories(state);
+  if (ui.staffCategory !== "all" && !activeCats.includes(ui.staffCategory)) {
+    ui.staffCategory = "all";
+  }
+  const categoryButtons = ["all", ...activeCats]
+    .map(catKey => `<button data-action="staff-category" data-value="${escapeHtml(catKey)}" class="${ui.staffCategory === catKey ? "is-active" : ""}" aria-pressed="${ui.staffCategory === catKey}">${escapeHtml(tCategory(catKey))}</button>`)
+    .join("")
+    + `<button type="button" class="cat-manage-trigger" data-action="open-categories-modal" aria-label="${escapeHtml(t("manageCategoriesBtn"))}" title="${escapeHtml(t("manageCategoriesBtn"))}">${icon("plus")}<span>${t("manageCategoriesShort")}</span></button>`;
 
   return `<div class="staff-order-page${qty ? " has-staff-cart" : ""}">
     <div class="staff-order-header">
@@ -400,9 +409,16 @@ function staffOrderView(state) {
 // --- 8.4 Menu Management ---
 
 function menuResults(state) {
+  const activeCats = getCategories(state);
+  if (ui.menuCategory !== "all" && !activeCats.includes(ui.menuCategory)) {
+    ui.menuCategory = "all";
+  }
   const q = ui.menuQuery.trim().toLowerCase();
-  const items = state.menu.filter(item => !q || itemSearchText(item).includes(q));
-  if (!items.length) return `<p class="empty">${t("emptyMenuSearch")}</p>`;
+  const items = state.menu.filter(item =>
+    (ui.menuCategory === "all" || item.category === ui.menuCategory)
+    && (!q || itemSearchText(item).includes(q))
+  );
+  if (!items.length) return `<p class="empty">${q ? t("emptyMenuSearch") : t("emptyCategoryMenu")}</p>`;
 
   const rows = items.map(item => {
     const displayName = itemName(item);
@@ -436,12 +452,100 @@ function menuResults(state) {
   </div>`;
 }
 
+function renderCategoryManagerContent(state, { inModal = false } = {}) {
+  const activeCats = getCategories(state);
+  const removedDefaults = getRemovedDefaultCategories(state);
+  const counts = new Map();
+  for (const item of state.menu) {
+    counts.set(item.category, (counts.get(item.category) || 0) + 1);
+  }
+  const source = inModal ? "modal" : "inline";
+  const inputId = inModal ? "modal-new-category-name" : "new-category-name";
+  const selectAction = inModal ? "modal-select-category" : "menu-category";
+  const currentSelected = inModal
+    ? (ui.staffCategory !== "all" && activeCats.includes(ui.staffCategory) ? ui.staffCategory : "all")
+    : (ui.menuCategory !== "all" && activeCats.includes(ui.menuCategory) ? ui.menuCategory : "all");
+
+  const allChipHtml = `<div class="category-chip category-chip-all ${currentSelected === "all" ? "is-active" : ""}">
+    <button type="button" class="category-chip-select" data-action="${selectAction}" data-value="all" aria-pressed="${currentSelected === "all"}">
+      <span class="category-chip-name">${escapeHtml(tCategory("all"))}</span>
+      <span class="category-chip-count" aria-label="${escapeHtml(t("categoryDishCountAria", { count: state.menu.length }))}">${state.menu.length}</span>
+    </button>
+  </div>`;
+
+  const chipsHtml = activeCats.map(cat => {
+    const count = counts.get(cat) || 0;
+    const label = tCategory(cat);
+    const canRemove = activeCats.length > 1;
+    const isActive = currentSelected === cat;
+    return `<div class="category-chip ${isActive ? "is-active" : ""}">
+      <button type="button" class="category-chip-select" data-action="${selectAction}" data-value="${escapeHtml(cat)}" aria-pressed="${isActive}">
+        <span class="category-chip-name">${escapeHtml(label)}</span>
+        <span class="category-chip-count" aria-label="${escapeHtml(t("categoryDishCountAria", { count }))}">${count}</span>
+      </button>
+      <button type="button" class="custom-opt-remove category-chip-remove" data-action="remove-category" data-value="${escapeHtml(cat)}" data-source="${source}" aria-label="${escapeHtml(t("removeCategoryAria", { name: label }))}" title="${escapeHtml(canRemove ? t("removeCategoryAria", { name: label }) : t("toastCategoryMinOne"))}" ${canRemove ? "" : "disabled"}>${icon("close")}</button>
+    </div>`;
+  }).join("");
+
+  const restoreHtml = removedDefaults.length
+    ? `<div class="restore-opts-bar">
+        <span class="restore-opts-label">${t("restoreHiddenOptsLabel")}</span>
+        ${removedDefaults.map(cat => `<button type="button" class="restore-opt-pill" data-action="restore-category" data-value="${escapeHtml(cat)}" data-source="${source}">${icon("plus")}<span>${escapeHtml(tCategory(cat))}</span></button>`).join("")}
+      </div>`
+    : "";
+
+  const multiCats = new Set(getMultiNoodleCategories(state).map(c => c.toLowerCase()));
+  const enabledMultiCount = activeCats.filter(cat => multiCats.has(cat.toLowerCase())).length;
+  const multiNoodleHtml = `<div class="category-multi-noodle-box">
+    <div class="category-multi-noodle-head">
+      <div>
+        <strong>${t("multiNoodleByCatTitle")}</strong>
+        <small>${t("multiNoodleByCatDesc")}</small>
+      </div>
+      <span class="category-count-pill">${t("multiNoodleCatCount", { enabled: enabledMultiCount, total: activeCats.length })}</span>
+    </div>
+    <div class="category-multi-noodle-grid">
+      ${activeCats.map(cat => {
+        const enabled = multiCats.has(cat.toLowerCase());
+        const label = tCategory(cat);
+        return `<button type="button" class="category-multi-noodle-btn ${enabled ? "is-enabled" : "is-disabled"}" role="switch" aria-checked="${enabled}" aria-label="${escapeHtml(t("toggleCategoryMultiNoodleAria", { name: label }))}" data-action="toggle-category-multi-noodle" data-value="${escapeHtml(cat)}" data-source="${source}">
+          <span class="noodle-stock-name">${escapeHtml(label)}</span>
+          <span class="noodle-stock-state">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="noodle-stock-label" aria-hidden="true">${enabled ? t("multiNoodleOn") : t("multiNoodleOff")}</span>
+          </span>
+        </button>`;
+      }).join("")}
+    </div>
+  </div>`;
+
+  return `
+    <div class="category-chip-list" role="group" aria-label="${escapeHtml(t("menuCategoriesAria"))}">${allChipHtml}${chipsHtml}</div>
+    ${restoreHtml}
+    <div class="custom-opt-add-row category-add-row">
+      <input type="text" id="${inputId}" maxlength="${MAX_CATEGORY_NAME_LEN}" placeholder="${escapeHtml(t("newCategoryPlaceholder"))}" aria-label="${escapeHtml(t("newCategoryPlaceholder"))}">
+      <button type="button" class="button secondary custom-opt-add-btn" data-action="add-category" data-value="${source}">${icon("plus")}<span>${t("addCategoryBtn")}</span></button>
+    </div>
+    ${multiNoodleHtml}`;
+}
+
 function menusView(state) {
+  const activeCats = getCategories(state);
   return `
     <div class="section-head">
       <div><h1>${t("manageMenuTitle")}</h1><p>${t("manageMenuDesc")}</p></div>
       <button class="button primary nowrap" data-action="edit">${icon("plus")} ${t("addMenuBtn")}</button>
     </div>
+    <section class="panel category-manager-panel" aria-label="${escapeHtml(t("manageCategoriesTitle"))}">
+      <div class="category-manager-head">
+        <div>
+          <h2>${t("manageCategoriesTitle")}</h2>
+          <p>${t("manageCategoriesDesc")}</p>
+        </div>
+        <span class="category-count-pill">${t("categoryCountBadge", { count: activeCats.length })}</span>
+      </div>
+      ${renderCategoryManagerContent(state, { inModal: false })}
+    </section>
     <section class="panel menu-panel">
       <label class="search-box">${icon("search")}<input type="search" id="menu-search" value="${escapeHtml(ui.menuQuery)}" placeholder="${escapeHtml(t("menuSearchPlaceholder"))}" aria-label="${escapeHtml(t("menuSearchAria"))}"></label>
       <div id="menu-results">${menuResults(state)}</div>
@@ -523,7 +627,7 @@ function menuSalesBreakdown(state, paid) {
       const resolvedPhoto = resolveItemPhoto(item, state);
       const existing = map.get(canonicalKey) || {
         name: displayName,
-        image: Number.isInteger(resolvedPhoto.sprite) ? resolvedPhoto.sprite : null,
+        image: null,
         imageUrl: resolvedPhoto.url || null,
         qty: 0,
         revenue: 0

@@ -136,8 +136,7 @@ function handleMenuFormSubmit(event) {
   const canonicalDesc = i18n.th.description || primaryDesc;
   const rawImageUrl = String(form.get("imageUrl") || "").trim();
   const imageUrl = isValidImageUrl(rawImageUrl) ? rawImageUrl : null;
-  const rawImage = form.get("image");
-  const image = imageUrl ? null : (rawImage === "" || rawImage === null ? null : Number(rawImage));
+  const image = null;
 
   const hiddenNoodles = normalizeHiddenNoodles(form.getAll("hiddenNoodle"));
   const hiddenNoodleSet = new Set(hiddenNoodles);
@@ -212,9 +211,12 @@ function handleMenuFormSubmit(event) {
     finalPrice = !hiddenSizeSet.has("regular") && sizePrices.regular ? sizePrices.regular : price;
   }
 
+  const activeCats = getCategories(state);
+  const rawCategory = String(form.get("category") || "").trim();
+  const resolvedCategory = activeCats.includes(rawCategory) ? rawCategory : activeCats[0];
   const changes = {
     name: canonicalName,
-    category: form.get("category"),
+    category: resolvedCategory,
     price: finalPrice,
     description: canonicalDesc,
     i18n,
@@ -241,7 +243,12 @@ function handleMenuFormSubmit(event) {
   else state.menu.push({ id: "m-" + Date.now(), ...changes });
 
   dialog.close();
-  if (!existing) ui.menuQuery = "";
+  if (!existing) {
+    ui.menuQuery = "";
+    if (ui.menuCategory !== "all" && ui.menuCategory !== resolvedCategory) {
+      ui.menuCategory = resolvedCategory;
+    }
+  }
   saveAndRender(state, t("toastMenuSaved"));
 }
 
@@ -522,6 +529,16 @@ function handleFormSubmit(event) {
 }
 
 function handleKeydown(event) {
+  if (event.key === "Enter" && event.target?.id === "new-category-name") {
+    event.preventDefault();
+    actionHandlers["add-category"]?.({ state: readState(), value: "inline", event });
+    return;
+  }
+  if (event.key === "Enter" && dialog.open && event.target?.id === "modal-new-category-name") {
+    event.preventDefault();
+    actionHandlers["add-category"]?.({ state: readState(), value: "modal", event });
+    return;
+  }
   if (event.key === "Enter" && dialog.open && event.target?.closest?.("#menu-form")) {
     const tid = event.target.id;
     if (tid === "new-custom-size-label" || tid === "new-custom-size-price") {
@@ -715,9 +732,6 @@ async function handleImageFileChange(fileInput) {
       statusEl.textContent = t("uploadSuccessMeta", { kb });
       statusEl.classList.add("is-success");
     }
-    dialog.querySelectorAll('#menu-form input[name="image"]').forEach(radio => {
-      radio.checked = false;
-    });
   } catch (err) {
     if (statusEl) {
       statusEl.textContent = err?.message || t("uploadErrFailed");
@@ -818,10 +832,6 @@ async function handleChange(event) {
   }
   if (target.id === "import-json-file") {
     await handleImportJsonFile(target);
-    return;
-  }
-  if (target.name === "image" && target.closest?.("#menu-form")) {
-    resetUploadPreviewUI();
     return;
   }
   if (target.name === "hasSize" && target.closest?.("#menu-form")) {
@@ -978,11 +988,17 @@ function handleExternalStateSync(nextState) {
   if (!ids.includes(ui.selected)) ui.selected = ids[0];
   if (!ids.includes(ui.staffOrderTable)) ui.staffOrderTable = ids[0];
   if (ui.viewingTable && !ids.includes(ui.viewingTable)) ui.viewingTable = null;
+  const activeCats = getCategories(state);
+  if (ui.category !== "all" && !activeCats.includes(ui.category)) ui.category = "all";
+  if (ui.staffCategory !== "all" && !activeCats.includes(ui.staffCategory)) ui.staffCategory = "all";
+  if (ui.menuCategory !== "all" && !activeCats.includes(ui.menuCategory)) ui.menuCategory = "all";
   render();
   announceNewOrders(state);
   if (!dialog.open) return;
 
-  if (dialog.querySelector("#payment-modal-body")) {
+  if (dialog.querySelector(".category-modal-body")) {
+    categoriesModal(state);
+  } else if (dialog.querySelector("#payment-modal-body")) {
     dialog.close();
     showToast(t("toastStorageTableUpdated"));
   } else if (dialog.querySelector(".item-modal-body") && ui.draftItem) {
@@ -990,8 +1006,8 @@ function handleExternalStateSync(nextState) {
   } else if (dialog.querySelector(".cart-list") || dialog.querySelector('[data-action="submit-order"]')) {
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
-      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note
+      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note
       }));
       persistCart();
       cartModal(state);

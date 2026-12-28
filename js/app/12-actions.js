@@ -18,6 +18,7 @@ const PUBLIC_LOCKED_ACTIONS = new Set([
 function openItemDraft(state, itemId, mode) {
   const item = state.menu.find(entry => entry.id === itemId && entry.available);
   if (!item) return;
+  const defaultNoodle = supportsNoodle(item) && getItemNoodleOptions(item).length > 0 ? getDefaultNoodleForItem(item) : null;
   ui.draftItem = {
     mode,
     lineId: null,
@@ -25,7 +26,8 @@ function openItemDraft(state, itemId, mode) {
     qty: 1,
     takeaway: false,
     size: supportsSize(item) && getItemSizeOptions(item).length > 0 ? getDefaultSizeForItem(item) : null,
-    noodle: supportsNoodle(item) && getItemNoodleOptions(item).length > 0 ? getDefaultNoodleForItem(item) : null,
+    noodle: defaultNoodle,
+    noodles: defaultNoodle ? [defaultNoodle] : [],
     meat: supportsMeat(item) ? "pork" : null,
     options: [],
     note: ""
@@ -41,9 +43,20 @@ function editCartLineDraft(state, lineId, mode) {
   const size = item && supportsSize(item) && getItemSizeOptions(item).length > 0
     ? (line.size && isSizeAvailableForItem(item, line.size) ? line.size : getDefaultSizeForItem(item))
     : null;
-  const noodle = item && supportsNoodle(item) && getItemNoodleOptions(item).length > 0
-    ? (line.noodle && isNoodleAvailableForItem(item, line.noodle) ? line.noodle : getDefaultNoodleForItem(item))
-    : null;
+  let noodles = [];
+  if (item && supportsNoodle(item) && getItemNoodleOptions(item).length > 0) {
+    const maxChoices = typeof getMaxNoodleChoicesForItem === "function"
+      ? getMaxNoodleChoicesForItem(state, item)
+      : MAX_NOODLE_CHOICES;
+    const availSelected = getSelectedNoodles(line).filter(id => isNoodleAvailableForItem(item, id));
+    if (availSelected.length > 0) {
+      noodles = availSelected.slice(0, maxChoices);
+    } else {
+      const def = getDefaultNoodleForItem(item);
+      noodles = def ? [def] : [];
+    }
+  }
+  const noodle = noodles[0] || null;
   const meat = item && supportsMeat(item)
     ? (line.meat && meatMap[line.meat] ? line.meat : "pork")
     : null;
@@ -55,6 +68,7 @@ function editCartLineDraft(state, lineId, mode) {
     takeaway: Boolean(line.takeaway),
     size,
     noodle,
+    noodles,
     meat,
     options: [...(line.options || [])],
     note: line.note || ""
@@ -511,7 +525,7 @@ const actionHandlers = {
     }
   },
   "remove-uploaded-photo": () => {
-    resetUploadPreviewUI({ clearPreviewSrc: true, selectEmptyRadio: true });
+    resetUploadPreviewUI({ clearPreviewSrc: true });
   },
   "add-custom-size": () => {
     const menuForm = dialog.querySelector("#menu-form");
@@ -758,6 +772,153 @@ const actionHandlers = {
     ui.staffCategory = value;
     render();
   },
+  "menu-category": ({ value }) => {
+    ui.menuCategory = value || "all";
+    render();
+  },
+  "modal-select-category": ({ value }) => {
+    ui.staffCategory = value || "all";
+    if (dialog.open) dialog.close();
+    render();
+  },
+  "open-categories-modal": ({ state }) => {
+    categoriesModal(state);
+  },
+  "add-category": ({ state, value }) => {
+    const isModal = value === "modal";
+    const input = document.querySelector(isModal ? "#modal-new-category-name" : "#new-category-name");
+    if (!input) return;
+    const clean = String(input.value || "").trim().slice(0, MAX_CATEGORY_NAME_LEN);
+    if (!clean) {
+      showToast(t("toastCategoryNameRequired"));
+      input.focus?.();
+      return;
+    }
+    if (RESERVED_CATEGORY_KEYS.has(clean.toLowerCase())) {
+      showToast(t("toastCategoryReserved"));
+      input.focus?.();
+      return;
+    }
+    const activeCats = getCategories(state);
+    if (activeCats.some(c => c.toLowerCase() === clean.toLowerCase())) {
+      showToast(t("toastCategoryDuplicate"));
+      input.focus?.();
+      return;
+    }
+    if (activeCats.length >= MAX_CATEGORIES) {
+      showToast(t("toastCategoryLimitReached", { max: MAX_CATEGORIES }));
+      return;
+    }
+    state.settings = { ...(state.settings || {}), categories: [...activeCats, clean] };
+    saveAndRender(state, t("toastCategoryAdded", { name: tCategory(clean) }));
+    if (isModal) {
+      categoriesModal(state);
+      dialog.querySelector("#modal-new-category-name")?.focus?.();
+    } else {
+      document.querySelector("#new-category-name")?.focus?.();
+    }
+  },
+  "restore-category": ({ state, value, button }) => {
+    const clean = String(value || "").trim().slice(0, MAX_CATEGORY_NAME_LEN);
+    if (!clean || RESERVED_CATEGORY_KEYS.has(clean.toLowerCase())) return;
+    const activeCats = getCategories(state);
+    if (activeCats.some(c => c.toLowerCase() === clean.toLowerCase())) return;
+    if (activeCats.length >= MAX_CATEGORIES) {
+      showToast(t("toastCategoryLimitReached", { max: MAX_CATEGORIES }));
+      return;
+    }
+    state.settings = { ...(state.settings || {}), categories: [...activeCats, clean] };
+    const fromModal = button?.dataset?.source === "modal";
+    saveAndRender(state, t("toastCategoryAdded", { name: tCategory(clean) }));
+    if (fromModal) categoriesModal(state);
+  },
+  "toggle-category-multi-noodle": ({ state, value, button }) => {
+    const target = String(value || "").trim();
+    const activeCats = getCategories(state);
+    const canonical = activeCats.find(cat => cat.toLowerCase() === target.toLowerCase());
+    if (!canonical) return;
+    const current = getMultiNoodleCategories(state);
+    const exists = current.some(cat => cat.toLowerCase() === canonical.toLowerCase());
+    const nextMulti = exists
+      ? current.filter(cat => cat.toLowerCase() !== canonical.toLowerCase())
+      : [...current, canonical];
+    state.settings = {
+      ...(state.settings || {}),
+      multiNoodleCategories: normalizeMultiNoodleCategories(nextMulti, activeCats)
+    };
+    const fromModal = button?.dataset?.source === "modal";
+    const msg = exists
+      ? t("toastCategoryMultiNoodleOff", { name: tCategory(canonical) })
+      : t("toastCategoryMultiNoodleOn", { name: tCategory(canonical) });
+    saveAndRender(state, msg);
+    if (fromModal) {
+      preserveDialogScroll(() => categoriesModal(state));
+    }
+  },
+  "remove-category": ({ state, value, button }) => {
+    const target = String(value || "");
+    const activeCats = getCategories(state);
+    if (!activeCats.includes(target)) return;
+    if (activeCats.length <= 1) {
+      showToast(t("toastCategoryMinOne"));
+      return;
+    }
+    const affectedCount = state.menu.filter(item => item.category === target).length;
+    const nextCats = activeCats.filter(c => c !== target);
+    const fallbackCat = nextCats[0];
+    const fromModal = button?.dataset?.source === "modal";
+    if (affectedCount > 0) {
+      confirmRemoveCategoryModal(target, affectedCount, fallbackCat, fromModal);
+      return;
+    }
+    const nextMulti = normalizeMultiNoodleCategories(getMultiNoodleCategories(state), nextCats);
+    state.settings = { ...(state.settings || {}), categories: nextCats, multiNoodleCategories: nextMulti };
+    if (ui.category === target) ui.category = "all";
+    if (ui.staffCategory === target) ui.staffCategory = "all";
+    if (ui.menuCategory === target) ui.menuCategory = "all";
+    saveAndRender(state, t("toastCategoryRemoved", { name: tCategory(target) }));
+    if (fromModal) categoriesModal(state);
+  },
+  "confirm-remove-category": ({ state, value, button }) => {
+    const target = String(value || "");
+    const activeCats = getCategories(state);
+    const returnToModal = button?.dataset?.returnModal === "1";
+    if (!activeCats.includes(target)) {
+      if (returnToModal) categoriesModal(state);
+      else dialog.close();
+      return;
+    }
+    if (activeCats.length <= 1) {
+      showToast(t("toastCategoryMinOne"));
+      if (returnToModal) categoriesModal(state);
+      else dialog.close();
+      return;
+    }
+    const nextCats = activeCats.filter(c => c !== target);
+    const fallbackCat = nextCats[0];
+    let moved = 0;
+    for (const item of state.menu) {
+      if (item.category === target) {
+        item.category = fallbackCat;
+        moved += 1;
+      }
+    }
+    const nextMulti = normalizeMultiNoodleCategories(getMultiNoodleCategories(state), nextCats);
+    state.settings = { ...(state.settings || {}), categories: nextCats, multiNoodleCategories: nextMulti };
+    if (ui.category === target) ui.category = "all";
+    if (ui.staffCategory === target) ui.staffCategory = "all";
+    if (ui.menuCategory === target) ui.menuCategory = "all";
+    const msg = moved > 0
+      ? t("toastCategoryRemovedMoved", { name: tCategory(target), count: moved, fallback: tCategory(fallbackCat) })
+      : t("toastCategoryRemoved", { name: tCategory(target) });
+    if (returnToModal) {
+      saveAndRender(state, msg);
+      categoriesModal(state);
+    } else {
+      dialog.close();
+      saveAndRender(state, msg);
+    }
+  },
   "staff-clear-cart": () => {
     ui.staffCart = [];
     persistStaffCart();
@@ -787,8 +948,8 @@ const actionHandlers = {
     if (ui.orderSubmitting) return;
     const chosen = getStaffCart(state);
     if (chosen.length !== ui.staffCart.length) {
-      ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note
+      ui.staffCart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note
       }));
       persistStaffCart();
       render();
@@ -888,8 +1049,33 @@ const actionHandlers = {
     if (!ui.draftItem || !value) return;
     const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
     if (!item || !isNoodleAvailableForItem(item, value)) return;
+    const maxChoices = typeof getMaxNoodleChoicesForItem === "function"
+      ? getMaxNoodleChoicesForItem(state, item)
+      : MAX_NOODLE_CHOICES;
+    let next;
+    if (maxChoices <= 1) {
+      next = [value];
+    } else {
+      const current = Array.isArray(ui.draftItem.noodles)
+        ? ui.draftItem.noodles.filter(id => isNoodleAvailableForItem(item, id))
+        : (ui.draftItem.noodle && isNoodleAvailableForItem(item, ui.draftItem.noodle) ? [ui.draftItem.noodle] : []);
+      const idx = current.indexOf(value);
+      if (idx !== -1) {
+        next = current.filter(id => id !== value);
+      } else if (value === "gaolao") {
+        next = ["gaolao"];
+      } else {
+        const withoutGaolao = current.filter(id => id !== "gaolao");
+        if (withoutGaolao.length >= maxChoices) {
+          showToast(t("toastMaxNoodlesReached", { max: maxChoices }));
+          return;
+        }
+        next = [...withoutGaolao, value];
+      }
+    }
     preserveDialogScroll(() => {
-      ui.draftItem.noodle = value;
+      ui.draftItem.noodles = next;
+      ui.draftItem.noodle = next[0] || null;
       itemModal(state);
     });
   },
@@ -929,8 +1115,23 @@ const actionHandlers = {
 
     const hasSizeOpts = supportsSize(item) && getItemSizeOptions(item).length > 0;
     const hasNoodleOpts = supportsNoodle(item) && getItemNoodleOptions(item).length > 0;
-    if (hasNoodleOpts && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
+    const maxNoodleChoices = typeof getMaxNoodleChoicesForItem === "function"
+      ? getMaxNoodleChoicesForItem(state, item)
+      : MAX_NOODLE_CHOICES;
+    const selectedNoodles = hasNoodleOpts
+      ? normalizeSelectedNoodles(
+          (Array.isArray(draft.noodles) ? draft.noodles : (draft.noodle ? [draft.noodle] : []))
+            .filter(id => isNoodleAvailableForItem(item, id)),
+          null,
+          maxNoodleChoices
+        )
+      : [];
+    if (hasNoodleOpts && getAvailableNoodlesForItem(item).length === 0) {
       showToast(t("allNoodlesSoldOutWarn"));
+      return;
+    }
+    if (hasNoodleOpts && selectedNoodles.length === 0) {
+      showToast(t("toastSelectAtLeastOneNoodle"));
       return;
     }
     if (hasSizeOpts && (!draft.size || !isSizeAvailableForItem(item, draft.size))) {
@@ -939,15 +1140,22 @@ const actionHandlers = {
     }
 
     const sizeOpt = hasSizeOpts && draft.size ? findItemSizeOption(item, draft.size) : null;
-    const noodleOpt = hasNoodleOpts && draft.noodle ? findItemNoodleOption(item, draft.noodle) : null;
+    const noodleLabels = {};
+    for (const nId of selectedNoodles) {
+      const opt = findItemNoodleOption(item, nId);
+      if (opt?.custom && opt.label) noodleLabels[nId] = opt.label;
+    }
+    const primaryNoodle = selectedNoodles[0] || null;
     const normalized = {
       itemId: item.id,
       qty: draft.qty,
       takeaway: Boolean(draft.takeaway),
       size: sizeOpt ? sizeOpt.id : null,
       sizeLabel: sizeOpt?.custom ? sizeOpt.label : null,
-      noodle: noodleOpt ? noodleOpt.id : null,
-      noodleLabel: noodleOpt?.custom ? noodleOpt.label : null,
+      noodle: primaryNoodle,
+      noodles: selectedNoodles,
+      noodleLabel: (primaryNoodle && noodleLabels[primaryNoodle]) || null,
+      noodleLabels: Object.keys(noodleLabels).length ? noodleLabels : null,
       meat: supportsMeat(item) ? (draft.meat && meatMap[draft.meat] ? draft.meat : "pork") : null,
       options: [...draft.options].sort(),
       note: draft.note.trim()
@@ -965,7 +1173,7 @@ const actionHandlers = {
         entry.itemId,
         Boolean(entry.takeaway),
         entry.size || null,
-        entry.noodle || null,
+        [...getSelectedNoodles(entry)].sort(),
         entry.meat || null,
         [...(entry.options || [])].sort(),
         (entry.note || "").trim()
@@ -1025,8 +1233,8 @@ const actionHandlers = {
     if (ui.orderSubmitting) return;
     const chosen = getCart(state);
     if (chosen.length !== ui.cart.length) {
-      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note }) => ({
-        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodleLabel, meat, options, note
+      ui.cart = chosen.map(({ lineId, id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note }) => ({
+        lineId, itemId: id, qty, takeaway, size, sizeLabel, noodle, noodles, noodleLabel, noodleLabels, meat, options, note
       }));
       persistCart();
       render();

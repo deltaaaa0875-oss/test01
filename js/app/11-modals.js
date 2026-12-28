@@ -157,22 +157,37 @@ function renderRestorePills(type, hiddenIds) {
   }).join("")}`;
 }
 
+function categoriesModal(state) {
+  const activeCats = getCategories(state);
+  modal(t("manageCategoriesTitle"), `<div class="dialog-body category-modal-body">
+    <div class="category-modal-meta">
+      <p>${t("manageCategoriesDesc")}</p>
+      <span class="category-count-pill">${t("categoryCountBadge", { count: activeCats.length })}</span>
+    </div>
+    ${renderCategoryManagerContent(state, { inModal: true })}
+  </div>
+  <div class="dialog-footer">
+    <button type="button" class="button secondary full" data-action="close">${t("close")}</button>
+  </div>`);
+}
+
+function confirmRemoveCategoryModal(catName, itemCount, fallbackCat, returnToModal = false) {
+  modal(t("confirmRemoveCategoryTitle"), `<div class="confirm-void">
+    <p>${t("confirmRemoveCategoryBody", {
+      name: escapeHtml(tCategory(catName)),
+      count: itemCount,
+      fallback: escapeHtml(tCategory(fallbackCat))
+    })}</p>
+    <div class="modal-actions">
+      <button type="button" class="button secondary" data-action="${returnToModal ? "open-categories-modal" : "close"}">${t("cancelBtn")}</button>
+      <button type="button" class="button danger-solid" data-action="confirm-remove-category" data-value="${escapeHtml(catName)}" data-return-modal="${returnToModal ? "1" : "0"}">${icon("trash")} ${t("confirmRemoveCategoryBtn")}</button>
+    </div>
+  </div>`, true);
+}
+
 function editModal(item) {
   ui.uploadInProgress = false;
   const currentImageUrl = isValidImageUrl(item?.imageUrl) ? item.imageUrl.trim() : "";
-  const selectedImg = currentImageUrl ? null : (Number.isInteger(item?.image) ? String(item.image) : "");
-
-  const imageChoices = [
-    ...Array.from({ length: 6 }, (_, index) => `
-      <label class="photo-choice">
-        <input type="radio" name="image" value="${index}" ${selectedImg === String(index) ? "checked" : ""}>
-        <span class="food-photo photo-${index} choice-thumb" aria-label="${escapeHtml(t("samplePhotoAria", { index: index + 1 }))}"></span>
-      </label>`),
-    `<label class="photo-choice">
-      <input type="radio" name="image" value="" ${selectedImg === "" ? "checked" : ""}>
-      <span class="food-photo photo-empty choice-thumb" aria-label="${escapeHtml(t("noPhotoAria"))}">${icon("menu")}</span>
-    </label>`
-  ].join("");
 
   const currentNameVal = item ? (itemRawLangField(item, currentLang, "name") || item.name || "") : "";
   const currentDescVal = item ? (itemRawLangField(item, currentLang, "description") || item.description || "") : "";
@@ -242,10 +257,13 @@ function editModal(item) {
     </div>
   </div>`;
 
+  const activeCats = getCategories(readState());
+  const defaultSelectedCat = item?.category
+    || (ui.menuCategory && ui.menuCategory !== "all" && activeCats.includes(ui.menuCategory) ? ui.menuCategory : activeCats[0]);
   modal(item ? t("editMenuModalTitle") : t("addMenuModalTitle"), `<form id="menu-form" data-id="${item?.id || ""}" class="form" novalidate>
     <label class="field">${t("fieldDishName")}<input name="name" required maxlength="80" value="${escapeHtml(currentNameVal)}" placeholder="${escapeHtml(t("fieldDishNamePlaceholder"))}"></label>
     <div class="form-grid">
-      <label class="field">${t("fieldCategory")}<select name="category">${categories.map(catKey => `<option value="${escapeHtml(catKey)}" ${item?.category === catKey ? "selected" : ""}>${escapeHtml(tCategory(catKey))}</option>`).join("")}</select></label>
+      <label class="field">${t("fieldCategory")}<select name="category">${activeCats.map(catKey => `<option value="${escapeHtml(catKey)}" ${defaultSelectedCat === catKey ? "selected" : ""}>${escapeHtml(tCategory(catKey))}</option>`).join("")}</select></label>
       <label class="field">${t("fieldPrice")}<input name="price" type="number" inputmode="decimal" min="1" max="99999" step="0.01" required value="${item?.price ?? ""}"></label>
     </div>
     <label class="field">${t("fieldDescription")}<textarea name="description" maxlength="240" rows="3" placeholder="${escapeHtml(t("fieldDescriptionPlaceholder"))}">${escapeHtml(currentDescVal)}</textarea></label>
@@ -271,8 +289,6 @@ function editModal(item) {
           <small class="upload-hint" id="menu-upload-status" role="status" aria-live="polite">${t("uploadPhotoHint")}</small>
         </div>
       </div>
-      <span class="photo-sub-label">${t("uploadSampleHeading")}</span>
-      <div class="photo-grid">${imageChoices}</div>
     </fieldset>
     <fieldset class="field option-flags-box">
       <legend>${t("fieldMenuOptionsLegend")}</legend>
@@ -326,8 +342,34 @@ function itemModal(state) {
   const showSize = supportsSize(item) && getItemSizeOptions(item).length > 0;
   const showNoodle = supportsNoodle(item) && getItemNoodleOptions(item).length > 0;
   const showMeat = supportsMeat(item);
-  if (showNoodle && (!draft.noodle || !isNoodleAvailableForItem(item, draft.noodle))) {
-    draft.noodle = getDefaultNoodleForItem(item);
+  const maxNoodleChoices = typeof getMaxNoodleChoicesForItem === "function"
+    ? getMaxNoodleChoicesForItem(state, item)
+    : MAX_NOODLE_CHOICES;
+  const allowMultiNoodle = showNoodle
+    && maxNoodleChoices > 1
+    && getItemNoodleOptions(item).filter(opt => opt.id !== "gaolao").length >= 2;
+  if (showNoodle) {
+    const limit = allowMultiNoodle ? maxNoodleChoices : 1;
+    if (!Array.isArray(draft.noodles)) {
+      const initial = draft.noodle && isNoodleAvailableForItem(item, draft.noodle)
+        ? [draft.noodle]
+        : [getDefaultNoodleForItem(item)].filter(Boolean);
+      draft.noodles = normalizeSelectedNoodles(initial, null, limit);
+    } else {
+      draft.noodles = normalizeSelectedNoodles(
+        draft.noodles.filter(id => isNoodleAvailableForItem(item, id)),
+        null,
+        limit
+      );
+      if (!allowMultiNoodle && draft.noodles.length === 0) {
+        const def = getDefaultNoodleForItem(item);
+        if (def) draft.noodles = [def];
+      }
+    }
+    draft.noodle = draft.noodles[0] || null;
+  } else {
+    draft.noodles = [];
+    draft.noodle = null;
   }
   if (showSize && (!draft.size || !isSizeAvailableForItem(item, draft.size))) {
     draft.size = getDefaultSizeForItem(item);
@@ -337,7 +379,9 @@ function itemModal(state) {
   }
   const allNoodlesSoldOut = showNoodle && getAvailableNoodlesForItem(item).length === 0;
   const allSizesSoldOut = showSize && getAvailableSizesForItem(item).length === 0;
-  const canConfirm = !allNoodlesSoldOut && !allSizesSoldOut;
+  const selectedNoodles = showNoodle ? draft.noodles : [];
+  const noNoodleSelected = showNoodle && !allNoodlesSoldOut && selectedNoodles.length === 0;
+  const canConfirm = !allNoodlesSoldOut && !allSizesSoldOut && !noNoodleSelected;
   const defaultAvailSize = showSize ? getDefaultSizeForItem(item) : null;
   const startPrice = defaultAvailSize ? lineUnitPrice(item, defaultAvailSize) : item.price;
   const unitPrice = lineUnitPrice(item, showSize && draft.size ? draft.size : null);
@@ -362,18 +406,23 @@ function itemModal(state) {
       </div>
 
       ${showNoodle ? `<div class="opt-section">
-        <div class="opt-section-head"><strong>${t("chooseNoodleTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
-        <div class="option-chips" role="radiogroup" aria-label="${escapeHtml(t("chooseNoodleTitle"))}">
+        <div class="opt-section-head">
+          <strong>${t("chooseNoodleTitle")}</strong>
+          <span class="opt-req${noNoodleSelected ? " is-warn" : ""}">${allowMultiNoodle ? t("pickUpToTwoNoodlesReq", { count: selectedNoodles.length, max: MAX_NOODLE_CHOICES }) : t("pickOneReq")}</span>
+        </div>
+        <div class="option-chips" role="${allowMultiNoodle ? "group" : "radiogroup"}" aria-label="${escapeHtml(t("chooseNoodleTitle"))}">
           ${getItemNoodleOptions(item).map(opt => {
             const avail = isNoodleAvailableForItem(item, opt.id);
-            const selected = avail && draft.noodle === opt.id;
+            const selected = avail && selectedNoodles.includes(opt.id);
             const labelText = escapeHtml(resolveNoodleLabel(item, opt));
+            const checkMark = selected && allowMultiNoodle ? `<span class="opt-chip-check" aria-hidden="true">${icon("check")}</span>` : "";
             return avail
-              ? `<button type="button" class="opt-chip opt-noodle ${selected ? "is-selected" : ""}" data-action="draft-noodle" data-value="${escapeHtml(opt.id)}" role="radio" aria-checked="${selected}">${labelText}</button>`
-              : `<button type="button" class="opt-chip opt-noodle is-unavailable" disabled aria-disabled="true" role="radio" aria-checked="false"><span>${labelText}</span><em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em></button>`;
+              ? `<button type="button" class="opt-chip opt-noodle ${selected ? "is-selected" : ""}" data-action="draft-noodle" data-value="${escapeHtml(opt.id)}" ${allowMultiNoodle ? `aria-pressed="${selected}"` : `role="radio" aria-checked="${selected}"`}>${checkMark}<span>${labelText}</span></button>`
+              : `<button type="button" class="opt-chip opt-noodle is-unavailable" disabled aria-disabled="true" ${allowMultiNoodle ? 'aria-pressed="false"' : 'role="radio" aria-checked="false"'}><span>${labelText}</span><em class="opt-soldout-tag">${t("noodleSoldOutBadge")}</em></button>`;
           }).join("")}
         </div>
         ${allNoodlesSoldOut ? `<div class="opt-soldout-alert" role="alert">${icon("alert")}<span>${t("allNoodlesSoldOutWarn")}</span></div>` : ""}
+        ${noNoodleSelected ? `<small class="opt-noodle-hint" role="status">${t("selectAtLeastOneNoodleHint")}</small>` : ""}
       </div>` : ""}
 
       ${showMeat ? `<div class="opt-section">
