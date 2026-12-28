@@ -801,6 +801,62 @@ $$;
 revoke all on function public.create_customer_order(text, text, jsonb, uuid) from public;
 grant execute on function public.create_customer_order(text, text, jsonb, uuid) to anon, authenticated;
 
+-- 5.2 Staff-only RPC to clear test orders, reset archived sales totals to 0,
+-- and restart pos_orders identity sequence at 1 when the table becomes empty.
+create or replace function public.reset_store_orders(
+  p_store_id text default 'default'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_store_id text;
+  v_deleted integer := 0;
+  v_remaining integer := 0;
+  v_sequence_reset boolean := false;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required'
+      using errcode = '42501';
+  end if;
+
+  v_store_id := coalesce(nullif(btrim(p_store_id), ''), 'default');
+
+  delete from public.pos_orders
+   where store_id = v_store_id;
+  get diagnostics v_deleted = row_count;
+
+  update public.pos_settings
+     set archived_summary = coalesce(archived_summary, '{}'::jsonb) || jsonb_build_object(
+           'orderCount', 0,
+           'voidOrderCount', 0,
+           'dishCount', 0,
+           'totalRevenue', 0,
+           'cashRevenue', 0,
+           'qrRevenue', 0,
+           'lastArchivedAt', null
+         ),
+         updated_at = now()
+   where store_id = v_store_id;
+
+  select count(*)::integer into v_remaining from public.pos_orders;
+  if v_remaining = 0 then
+    perform setval(pg_get_serial_sequence('public.pos_orders', 'id'), 1, false);
+    v_sequence_reset := true;
+  end if;
+
+  return jsonb_build_object(
+    'deleted', v_deleted,
+    'sequenceReset', v_sequence_reset
+  );
+end;
+$$;
+
+revoke all on function public.reset_store_orders(text) from public;
+grant execute on function public.reset_store_orders(text) to authenticated;
+
 -- ----------------------------------------------------------------------------
 -- 6. REALTIME PUBLICATION (IDEMPOTENT)
 -- ----------------------------------------------------------------------------

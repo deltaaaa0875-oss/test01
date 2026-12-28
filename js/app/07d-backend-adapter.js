@@ -347,6 +347,45 @@ $$;
 
 grant execute on function public.create_customer_order(text, text, jsonb, uuid) to anon, authenticated;
 
+create or replace function public.reset_store_orders(
+  p_store_id text default 'default'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_store_id text;
+  v_deleted integer := 0;
+  v_remaining integer := 0;
+  v_sequence_reset boolean := false;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+  v_store_id := coalesce(nullif(btrim(p_store_id), ''), 'default');
+  delete from public.pos_orders where store_id = v_store_id;
+  get diagnostics v_deleted = row_count;
+  update public.pos_settings
+     set archived_summary = coalesce(archived_summary, '{}'::jsonb) || jsonb_build_object(
+           'orderCount', 0, 'voidOrderCount', 0, 'dishCount', 0,
+           'totalRevenue', 0, 'cashRevenue', 0, 'qrRevenue', 0, 'lastArchivedAt', null
+         ),
+         updated_at = now()
+   where store_id = v_store_id;
+  select count(*)::integer into v_remaining from public.pos_orders;
+  if v_remaining = 0 then
+    perform setval(pg_get_serial_sequence('public.pos_orders', 'id'), 1, false);
+    v_sequence_reset := true;
+  end if;
+  return jsonb_build_object('deleted', v_deleted, 'sequenceReset', v_sequence_reset);
+end;
+$$;
+
+revoke all on function public.reset_store_orders(text) from public;
+grant execute on function public.reset_store_orders(text) to authenticated;
+
 do $$
 begin
   begin alter publication supabase_realtime add table public.pos_settings; exception when duplicate_object or undefined_object then null; end;
@@ -1430,6 +1469,18 @@ function getBackendWriteQueueCount(provider = null, storeId = null) {
   )).length;
 }
 
+function clearQueuedOrderOps(provider, storeId) {
+  const queue = readBackendWriteQueue();
+  const filtered = queue.filter(entry => !(
+    entry.provider === provider
+    && entry.storeId === storeId
+    && (entry.type === "create_order" || entry.type === "upsert_order" || entry.type === "delete_order")
+  ));
+  if (filtered.length !== queue.length) {
+    saveBackendWriteQueue(filtered);
+  }
+}
+
 function enqueueBackendWriteOp(op) {
   const queue = readBackendWriteQueue();
   const entry = {
@@ -1769,7 +1820,7 @@ function mergeHydratedState(currentCached, remoteData, pendingSets) {
     menu: mergedMenu,
     orders: mergedOrders,
     archivedSummary,
-    nextId: Math.max(current.nextId || 1, maxOrderId + 1)
+    nextId: mergedOrders.length === 0 ? 1 : Math.max(current.nextId || 1, maxOrderId + 1)
   });
 }
 
@@ -2584,6 +2635,82 @@ function createSupabaseAdapter(rawCfg) {
     }
   }
 
+  async function resetOrdersAndSales(nextState) {
+    const normalized = validateAndMigrateState({
+      ...nextState,
+      orders: [],
+      archivedSummary: defaultArchivedSummary(),
+      nextId: 1
+    });
+
+    if (isBrowserOffline()) {
+      save(normalized);
+      return { ok: true, synced: false, queued: true, sequenceReset: false };
+    }
+
+    try {
+      const sb = await ensureClient();
+      const sessionEmail = await readSessionEmail(sb);
+      if (!sessionEmail) {
+        return { ok: false, authRequired: true, error: "Authentication required" };
+      }
+
+      let sequenceReset = false;
+      const rpcRes = await sb.rpc("reset_store_orders", { p_store_id: config.storeId });
+      if (rpcRes?.error) {
+        const code = String(rpcRes.error?.code || "").trim();
+        const msg = String(rpcRes.error?.message || "");
+        const missingRpc = code === "PGRST202" || code === "42883"
+          || /reset_store_orders|could not find the function/i.test(msg);
+        if (!missingRpc) {
+          return {
+            ok: false,
+            authRequired: code === "42501" || Number(rpcRes.error?.status) === 401,
+            error: formatBackendError(rpcRes.error, "Failed to reset orders")
+          };
+        }
+        // Fallback when reset_store_orders RPC has not been applied yet:
+        // delete store orders directly (RLS allows authenticated delete) and reset archived_summary.
+        const delRes = await sb.from("pos_orders").delete().eq("store_id", config.storeId);
+        if (delRes?.error) {
+          return {
+            ok: false,
+            authRequired: String(delRes.error?.code || "") === "42501" || Number(delRes.error?.status) === 401,
+            error: formatBackendError(delRes.error, "Failed to delete orders")
+          };
+        }
+        const setRes = await upsertSupabaseSettingsRow(sb, settingsToDbRow(normalized, config.storeId));
+        if (setRes?.error) {
+          return {
+            ok: false,
+            error: formatBackendError(setRes.error, "Failed to reset archived summary")
+          };
+        }
+      } else {
+        sequenceReset = Boolean(rpcRes?.data?.sequenceReset);
+      }
+
+      clearQueuedOrderOps("supabase", config.storeId);
+      cachedState = normalized;
+      lastSyncedSnapshot = structuredClone(normalized);
+      writeBackendCache(config.storeId, normalized);
+      emitSyncStatus({
+        state: getBackendWriteQueueCount("supabase", config.storeId) > 0
+          ? "syncing"
+          : (realtimeSubscribed ? "realtime" : "idle"),
+        lastSyncedAt: Date.now(),
+        lastError: ""
+      });
+      emitExternalUpdate();
+      return { ok: true, synced: true, sequenceReset };
+    } catch (err) {
+      return {
+        ok: false,
+        error: formatBackendError(err, "Failed to reset orders")
+      };
+    }
+  }
+
   return {
     name: "supabase",
     provider: "supabase",
@@ -2591,6 +2718,7 @@ function createSupabaseAdapter(rawCfg) {
     load,
     save,
     createOrder,
+    resetOrdersAndSales,
     hydrate,
     refreshPinSettings,
     subscribe,

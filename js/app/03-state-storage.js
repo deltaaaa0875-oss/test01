@@ -524,6 +524,40 @@ const DataStore = (() => {
     return { ok: true, order, synced: false, queued: false };
   }
 
+  async function resetOrdersAndSales(nextState) {
+    const normalized = validateAndMigrateState({
+      ...nextState,
+      orders: [],
+      archivedSummary: defaultArchivedSummary(),
+      nextId: 1
+    });
+
+    if (adapter && typeof adapter.resetOrdersAndSales === "function") {
+      try {
+        const result = await adapter.resetOrdersAndSales(normalized);
+        if (result && result.ok) {
+          cachedState = validateAndMigrateState(adapter.load());
+          isLoaded = true;
+          syncCustomerTableContext(cachedState);
+          return result;
+        }
+        return {
+          ok: false,
+          authRequired: Boolean(result?.authRequired),
+          error: result?.error ? String(result.error) : "Failed to reset orders"
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err?.message ? String(err.message) : String(err)
+        };
+      }
+    }
+
+    save(normalized);
+    return { ok: true, synced: false, sequenceReset: true };
+  }
+
   function useAdapter(customAdapter) {
     if (!customAdapter || typeof customAdapter.load !== "function" || typeof customAdapter.save !== "function") {
       throw new Error("DataStore adapter must implement load() and save().");
@@ -555,6 +589,7 @@ const DataStore = (() => {
     reload,
     save,
     commitOrderAsync,
+    resetOrdersAndSales,
     useAdapter,
     getAdapter: () => adapter,
     subscribe,
@@ -655,6 +690,16 @@ function archiveOldOrders(state, olderThanDays = 30) {
   state.archivedSummary.lastArchivedAt = Date.now();
   state.orders = kept;
   return { archivedOrders: archived, count: archived.length };
+}
+
+function resetOrdersAndSalesData(state) {
+  const clearedOrders = Array.isArray(state?.orders) ? state.orders.length : 0;
+  const prevArchived = state?.archivedSummary || defaultArchivedSummary();
+  const clearedArchived = (Number(prevArchived.orderCount) || 0) + (Number(prevArchived.voidOrderCount) || 0);
+  state.orders = [];
+  state.archivedSummary = defaultArchivedSummary();
+  state.nextId = 1;
+  return { clearedOrders, clearedArchived };
 }
 
 function serializeBackupJson(state) {

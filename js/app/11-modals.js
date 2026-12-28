@@ -989,6 +989,7 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
     const usage = getStorageUsageInfo();
     const archived = state.archivedSummary || defaultArchivedSummary();
     const pendingSheets = getSheetQueueCount();
+    const activeUnpaidCount = state.orders.filter(o => o.status === "new" || o.status === "cooking" || o.status === "served").length;
     pane = `<div class="form settings-pane">
       <div class="storage-card">
         <div class="storage-card-head">
@@ -1052,6 +1053,17 @@ function systemSettingsModal(state, tab = ui.settingsTab) {
         <div class="settings-btn-row">
           <button type="button" class="button danger-ghost hold-btn" data-hold-action="archive-orders" data-value="30">${icon("archive")}<span>${t("holdToArchive", { days: 30 })}</span></button>
           <button type="button" class="button danger-ghost hold-btn" data-hold-action="archive-orders" data-value="90">${icon("archive")}<span>${t("holdToArchive", { days: 90 })}</span></button>
+        </div>
+      </div>
+
+      <div class="settings-inline-card settings-danger-card">
+        <div>
+          <strong>${t("resetOrdersTitle")}</strong>
+          <small>${t("resetOrdersDesc")}</small>
+          ${activeUnpaidCount > 0 ? `<small class="settings-danger-note">${t("resetOrdersActiveWarn", { count: activeUnpaidCount })}</small>` : ""}
+        </div>
+        <div class="settings-btn-row">
+          <button type="button" class="button danger-ghost hold-btn" data-hold-action="reset-sales-orders">${icon("trash")}<span>${t("resetOrdersBtn")}</span></button>
         </div>
       </div>
 

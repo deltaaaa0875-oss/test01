@@ -1890,6 +1890,68 @@ const actionHandlers = {
     saveAndRender(state, t("toastArchivedOrders", { count }));
     systemSettingsModal(state, "data");
   },
+  "reset-sales-orders": async ({ state, button, confirmed = false }) => {
+    if (typeof isStaffLocked === "function" && isStaffLocked()) return;
+    if (!confirmed) return;
+
+    const archived = state.archivedSummary || defaultArchivedSummary();
+    const archivedCount = (Number(archived.orderCount) || 0) + (Number(archived.voidOrderCount) || 0);
+    const hasCloudBackend = typeof readBackendConfig === "function"
+      && typeof isBackendConfigured === "function"
+      && isBackendConfigured(readBackendConfig());
+
+    if (!hasCloudBackend && state.orders.length === 0 && archivedCount === 0 && (Number(state.nextId) || 1) <= 1) {
+      showToast(t("toastResetOrdersAlreadyEmpty"));
+      return;
+    }
+
+    const origHtml = button ? button.innerHTML : "";
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = `${icon("sync")}<span>${escapeHtml(t("resetOrdersWorking"))}</span>`;
+    }
+
+    try {
+      const nextState = structuredClone(state);
+      resetOrdersAndSalesData(nextState);
+      const res = typeof DataStore === "object" && typeof DataStore.resetOrdersAndSales === "function"
+        ? await DataStore.resetOrdersAndSales(nextState)
+        : (saveState(nextState), { ok: true, synced: false, sequenceReset: true });
+
+      if (!res?.ok) {
+        if (button && button.isConnected !== false) {
+          button.disabled = false;
+          button.innerHTML = origHtml;
+        }
+        if (res?.authRequired) {
+          showToast(t("toastResetOrdersAuthRequired"));
+        } else {
+          showToast(t("toastResetOrdersFail", { error: res?.error || "Unknown error" }));
+        }
+        return;
+      }
+
+      if (typeof saveSheetQueue === "function") saveSheetQueue([]);
+      if (typeof refreshSheetSyncIndicators === "function") refreshSheetSyncIndicators();
+      if (typeof refreshBackendSyncIndicators === "function") refreshBackendSyncIndicators();
+      if (typeof knownOrderIds !== "undefined" && knownOrderIds && typeof knownOrderIds.clear === "function") {
+        knownOrderIds.clear();
+      }
+      ui.pendingUndo = null;
+      ui.salesPage = 1;
+
+      const freshState = readState();
+      render();
+      systemSettingsModal(freshState, "data");
+      showToast(res.sequenceReset ? t("toastResetOrdersSuccessWithSeq") : t("toastResetOrdersSuccess"));
+    } catch (err) {
+      if (button && button.isConnected !== false) {
+        button.disabled = false;
+        button.innerHTML = origHtml;
+      }
+      showToast(t("toastResetOrdersFail", { error: err?.message ? String(err.message) : String(err) }));
+    }
+  },
 
   // === Counter Voice Announcer ===
   "toggle-voice": () => {
