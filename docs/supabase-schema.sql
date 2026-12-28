@@ -1,5 +1,5 @@
 -- ============================================================================
--- เตี๋ยวเรือโกบอยด์ · สาขา 13 สันทราย — Supabase PostgreSQL Schema
+-- เตี๋ยวเรือโกบอยด์ · สาขา 8 ป่าแดด — Supabase PostgreSQL Schema
 -- ============================================================================
 -- Single idempotent script ready to paste & run in Supabase SQL Editor.
 -- Safe to re-run multiple times without data loss.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Local Neural Thai Voice Server (edge-tts) for เตี๋ยวเรือโกบอยด์ · สาขา 13 สันทราย.
+Local Neural Thai Voice Server (edge-tts) for เตี๋ยวเรือโกบอยด์ · สาขา 8 ป่าแดด.
 
 Binds strictly to 127.0.0.1 (port 5050 by default, override with VOICE_SERVER_PORT).
 Endpoints:

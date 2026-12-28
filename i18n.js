@@ -111,9 +111,9 @@ const SECTION_I18N = {
 
 const MESSAGES = {
   th: {
-    docTitle: "เตี๋ยวเรือโกบอยด์ · สาขา 13 สันทราย",
+    docTitle: "เตี๋ยวเรือโกบอยด์ · สาขา 8 ป่าแดด",
     brandName: "เตี๋ยวเรือโกบอยด์",
-    brandBranch: "สาขา 13 สันทราย",
+    brandBranch: "สาขา 8 ป่าแดด",
     selectLanguage: "เลือกภาษา",
     undo: "เลิกทำ",
     dismissToast: "ปิดการแจ้งเตือน",
@@ -313,7 +313,7 @@ const MESSAGES = {
     customerOrdersBtn: "ออเดอร์",
     customerOrdersAria: ({ table, count }) => `ดูออเดอร์โต๊ะ ${table}${count ? ` (${count} ออเดอร์)` : ""}`,
     customerHeroTitle: "เมนูเตี๋ยวเรือโกบอยด์",
-    customerHeroDesc: "สาขา 13 สันทราย · เลือกอาหารที่ชอบ แล้วส่งออเดอร์ได้เลย",
+    customerHeroDesc: "สาขา 8 ป่าแดด · เลือกอาหารที่ชอบ แล้วส่งออเดอร์ได้เลย",
     customerMenuHeading: "เมนูอาหาร",
     viewCartBtn: "ดูตะกร้า",
     cartModalTitle: ({ table }) => `ตะกร้าของโต๊ะ ${table}`,
@@ -793,9 +793,9 @@ const MESSAGES = {
   },
 
   en: {
-    docTitle: "Ko Boyd Boat Noodles · Branch 13 San Sai",
+    docTitle: "Ko Boyd Boat Noodles · Branch 8 Pa Daet",
     brandName: "Ko Boyd Boat Noodles",
-    brandBranch: "Branch 13 · San Sai",
+    brandBranch: "Branch 8 · Pa Daet",
     selectLanguage: "Select language",
     undo: "Undo",
     dismissToast: "Dismiss notification",
@@ -986,7 +986,7 @@ const MESSAGES = {
     customerOrdersBtn: "Orders",
     customerOrdersAria: ({ table, count }) => `View Table ${table} orders${count ? ` (${count} ${count === 1 ? "order" : "orders"})` : ""}`,
     customerHeroTitle: "Ko Boyd Boat Noodles",
-    customerHeroDesc: "Branch 13 San Sai · Pick your favorites and send your order right to the kitchen",
+    customerHeroDesc: "Branch 8 Pa Daet · Pick your favorites and send your order right to the kitchen",
     customerMenuHeading: "Menu",
     viewCartBtn: "View Cart",
     cartModalTitle: ({ table }) => `Table ${table} Cart`,
@@ -1463,9 +1463,9 @@ const MESSAGES = {
   },
 
   zh: {
-    docTitle: "戈博船面 · 第13分店（山赛）",
+    docTitle: "戈博船面 · 第8分店（帕达）",
     brandName: "戈博船面",
-    brandBranch: "第13分店 · 山赛",
+    brandBranch: "第8分店 · 帕达",
     selectLanguage: "选择语言",
     undo: "撤销",
     dismissToast: "关闭提示",
@@ -1656,7 +1656,7 @@ const MESSAGES = {
     customerOrdersBtn: "订单",
     customerOrdersAria: ({ table, count }) => `查看${table}号桌订单${count ? `（${count} 单）` : ""}`,
     customerHeroTitle: "戈博船面 · 精选菜单",
-    customerHeroDesc: "第13分店（山赛）· 挑选心仪美食，一键下单即刻制作",
+    customerHeroDesc: "第8分店（帕达）· 挑选心仪美食，一键下单即刻制作",
     customerMenuHeading: "菜单",
     viewCartBtn: "查看购物车",
     cartModalTitle: ({ table }) => `${table}号桌购物车`,
