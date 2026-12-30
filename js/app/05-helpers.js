@@ -184,19 +184,30 @@ const tableStatus = orders =>
 const matchesTableFilter = (status, choice) =>
   choice === "all" || (choice === "busy" ? status !== "free" : status === choice);
 
-function lineUnitPrice(item, sizeId) {
+function lineUnitPrice(item, sizeId, takeaway = false) {
+  let dineInPrice = roundMoney(item.price);
   if (sizeId) {
     const opt = typeof findItemSizeOption === "function" ? findItemSizeOption(item, sizeId) : null;
     if (opt?.custom && Number.isFinite(opt.price) && opt.price > 0) {
-      return roundMoney(opt.price);
-    }
-    if (sizeMap[sizeId]) {
+      dineInPrice = roundMoney(opt.price);
+    } else if (sizeMap[sizeId]) {
       const custom = item?.sizePrices && typeof item.sizePrices === "object" ? Number(item.sizePrices[sizeId]) : NaN;
-      if (Number.isFinite(custom) && custom > 0) return roundMoney(custom);
-      return roundMoney(item.price + sizeMap[sizeId].extra);
+      if (Number.isFinite(custom) && custom > 0) dineInPrice = roundMoney(custom);
+      else dineInPrice = roundMoney(item.price + sizeMap[sizeId].extra);
     }
   }
-  return roundMoney(item.price);
+  if (takeaway && supportsTakeaway(item)) {
+    if (sizeId) {
+      const twSize = item?.takeawaySizePrices && typeof item.takeawaySizePrices === "object"
+        ? Number(item.takeawaySizePrices[sizeId])
+        : NaN;
+      if (Number.isFinite(twSize) && twSize > 0) return roundMoney(twSize);
+      return dineInPrice;
+    }
+    const twBase = Number(item?.takeawayPrice);
+    if (Number.isFinite(twBase) && twBase > 0) return roundMoney(twBase);
+  }
+  return dineInPrice;
 }
 
 function resolveCart(state, list) {
@@ -239,13 +250,14 @@ function resolveCart(state, list) {
       const noodleLabel = (noodle && noodleLabels?.[noodle]) || null;
       const noodleUnavailable = Boolean(needNoodle && (noodles.length === 0 || unavailableNoodles.length > 0));
       const meat = supportsMeat(item) ? (line.meat && meatMap[line.meat] ? line.meat : "pork") : null;
+      const takeaway = supportsTakeaway(item) ? Boolean(line.takeaway) : false;
       return {
         ...item,
         basePrice: item.price,
-        price: lineUnitPrice(item, size),
+        price: lineUnitPrice(item, size, takeaway),
         lineId: line.lineId,
         qty: line.qty,
-        takeaway: Boolean(line.takeaway),
+        takeaway,
         size,
         sizeLabel,
         sizeUnavailable,

@@ -241,6 +241,35 @@ function normalizeSizePrices(raw, basePrice = 0) {
   return out;
 }
 
+const supportsTakeaway = item => item?.allowTakeaway !== false;
+
+function normalizeTakeawayPrice(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+function normalizeTakeawaySizePrices(raw, customSizes = []) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const valid = new Set([
+    ...Object.keys(sizeMap),
+    ...(Array.isArray(customSizes) ? customSizes.map(c => c?.id).filter(Boolean) : [])
+  ]);
+  const out = {};
+  let hasAny = false;
+  for (const [key, val] of Object.entries(raw)) {
+    const id = String(key || "").trim();
+    if (!valid.has(id) || val === null || val === undefined || val === "") continue;
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) {
+      out[id] = Math.round((num + Number.EPSILON) * 100) / 100;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : null;
+}
+
 function getItemSizePrices(item) {
   const base = Number.isFinite(Number(item?.price)) && Number(item.price) > 0 ? Number(item.price) : 0;
   const custom = normalizeSizePrices(item?.sizePrices, base);

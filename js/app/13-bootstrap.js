@@ -200,6 +200,55 @@ function handleMenuFormSubmit(event) {
     finalPrice = !hiddenSizeSet.has("regular") && sizePrices.regular ? sizePrices.regular : price;
   }
 
+  const allowTakeaway = form.has("allowTakeaway");
+  let takeawayPrice = null;
+  if (allowTakeaway && !form.has("hasSize")) {
+    const rawTw = String(form.get("takeawayPrice") ?? "").trim();
+    const twEl = event.target.elements.namedItem("takeawayPrice");
+    if (rawTw !== "") {
+      const num = Number(rawTw);
+      if (!Number.isFinite(num) || num <= 0) {
+        if (twEl?.setCustomValidity) {
+          twEl.setCustomValidity(t("priceInvalidMsg"));
+          twEl.reportValidity();
+        } else {
+          showToast(t("priceInvalidMsg"));
+        }
+        twEl?.focus?.();
+        return;
+      }
+      takeawayPrice = roundMoney(num);
+    }
+  }
+
+  let takeawaySizePrices = null;
+  if (allowTakeaway && form.has("hasSize")) {
+    const rawTwMap = {};
+    const sizeIdsToCheck = [
+      ...sizeOptions.filter(opt => !hiddenSizeSet.has(opt.id)).map(opt => opt.id),
+      ...customSizes.map(c => c.id)
+    ];
+    for (const sId of sizeIdsToCheck) {
+      const rawVal = String(form.get("sizeTakeawayPrice_" + sId) ?? "").trim();
+      const fieldEl = event.target.elements.namedItem("sizeTakeawayPrice_" + sId);
+      if (rawVal !== "") {
+        const num = Number(rawVal);
+        if (!Number.isFinite(num) || num <= 0) {
+          if (fieldEl?.setCustomValidity) {
+            fieldEl.setCustomValidity(t("priceInvalidMsg"));
+            fieldEl.reportValidity();
+          } else {
+            showToast(t("priceInvalidMsg"));
+          }
+          fieldEl?.focus?.();
+          return;
+        }
+        rawTwMap[sId] = roundMoney(num);
+      }
+    }
+    takeawaySizePrices = normalizeTakeawaySizePrices(rawTwMap, customSizes);
+  }
+
   const activeCats = getCategories(state);
   const rawCategory = String(form.get("category") || "").trim();
   const resolvedCategory = activeCats.includes(rawCategory) ? rawCategory : activeCats[0];
@@ -211,6 +260,7 @@ function handleMenuFormSubmit(event) {
     i18n,
     image,
     imageUrl,
+    allowTakeaway,
     hasSize: form.has("hasSize"),
     hasNoodle: form.has("hasNoodle"),
     hasMeat: form.has("hasMeat"),
@@ -226,6 +276,16 @@ function handleMenuFormSubmit(event) {
     changes.sizePrices = sizePrices;
   } else if (existing) {
     delete existing.sizePrices;
+  }
+  if (takeawayPrice) {
+    changes.takeawayPrice = takeawayPrice;
+  } else if (existing) {
+    delete existing.takeawayPrice;
+  }
+  if (takeawaySizePrices) {
+    changes.takeawaySizePrices = takeawaySizePrices;
+  } else if (existing) {
+    delete existing.takeawaySizePrices;
   }
 
   if (existing) Object.assign(existing, changes);
@@ -823,11 +883,24 @@ async function handleChange(event) {
     await handleImportJsonFile(target);
     return;
   }
+  if (target.name === "allowTakeaway" && target.closest?.("#menu-form")) {
+    const menuForm = target.closest("#menu-form");
+    const hasSizeChecked = Boolean(menuForm?.elements?.namedItem("hasSize")?.checked);
+    const baseTwField = dialog.querySelector("#menu-takeaway-base-price");
+    if (baseTwField) baseTwField.hidden = !target.checked || hasSizeChecked;
+    dialog.querySelectorAll("#menu-size-sub .size-sub-takeaway").forEach(el => {
+      el.hidden = !target.checked;
+    });
+    return;
+  }
   if (target.name === "hasSize" && target.closest?.("#menu-form")) {
+    const menuForm = target.closest("#menu-form");
     const sub = dialog.querySelector("#menu-size-sub");
     if (sub) sub.hidden = !target.checked;
+    const allowTwChecked = Boolean(menuForm?.elements?.namedItem("allowTakeaway")?.checked);
+    const baseTwField = dialog.querySelector("#menu-takeaway-base-price");
+    if (baseTwField) baseTwField.hidden = !allowTwChecked || target.checked;
     if (target.checked) {
-      const menuForm = target.closest("#menu-form");
       const regInput = menuForm?.elements?.namedItem("sizePrice_regular");
       const mainNum = Number(menuForm?.elements?.namedItem("price")?.value);
       if (regInput && !regInput.value && Number.isFinite(mainNum) && mainNum > 0) {

@@ -78,6 +78,9 @@ create table if not exists public.pos_menu_items (
   custom_noodles jsonb not null default '[]'::jsonb,
   custom_sizes jsonb not null default '[]'::jsonb,
   size_prices jsonb,
+  allow_takeaway boolean not null default true,
+  takeaway_price numeric(10,2) check (takeaway_price is null or takeaway_price > 0),
+  takeaway_size_prices jsonb,
   i18n jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
   updated_at timestamptz not null default now()
@@ -106,6 +109,15 @@ alter table public.pos_menu_items
 
 alter table public.pos_menu_items
   add column if not exists size_prices jsonb;
+
+alter table public.pos_menu_items
+  add column if not exists allow_takeaway boolean not null default true;
+
+alter table public.pos_menu_items
+  add column if not exists takeaway_price numeric(10,2);
+
+alter table public.pos_menu_items
+  add column if not exists takeaway_size_prices jsonb;
 
 -- 1.3 Orders (PostgreSQL identity sequence prevents duplicate order numbers)
 create table if not exists public.pos_orders (
@@ -513,12 +525,20 @@ begin
       v_qty := 999;
     end if;
 
-    -- Sanitize takeaway flag
+    -- Sanitize takeaway flag & enforce allow_takeaway
     v_takeaway := case
       when jsonb_typeof(v_item->'takeaway') = 'boolean' then (v_item->>'takeaway')::boolean
       when lower(btrim(coalesce(v_item->>'takeaway', ''))) in ('true', '1', 'yes') then true
       else false
     end;
+
+    if v_takeaway and (
+      coalesce(v_menu.allow_takeaway, true) = false
+      or (jsonb_typeof(v_menu.i18n->'_allowTakeaway') = 'boolean' and (v_menu.i18n->>'_allowTakeaway')::boolean = false)
+    ) then
+      raise exception 'Menu item "%" is dine-in only (takeaway not allowed)', v_item_id
+        using errcode = 'P0002';
+    end if;
 
     -- Sanitize size & compute authoritative size extra (only when menu.has_size = true)
     v_size_label := null;
@@ -579,10 +599,23 @@ begin
           v_unit_price := round((v_menu.price + v_size_extra)::numeric, 2);
         end if;
       end if;
+
+      if v_takeaway then
+        v_custom_price_text := btrim(coalesce(v_menu.takeaway_size_prices->>v_size, v_menu.i18n->'_takeawaySizePrices'->>v_size, ''));
+        if v_custom_price_text ~ '^\d+(\.\d+)?$' and (v_custom_price_text)::numeric > 0 then
+          v_unit_price := round((v_custom_price_text)::numeric, 2);
+        end if;
+      end if;
     else
       v_size := null;
       v_size_extra := 0::numeric;
       v_unit_price := round((v_menu.price)::numeric, 2);
+      if v_takeaway then
+        v_custom_price_text := btrim(coalesce(v_menu.takeaway_price::text, v_menu.i18n->>'_takeawayPrice', ''));
+        if v_custom_price_text ~ '^\d+(\.\d+)?$' and (v_custom_price_text)::numeric > 0 then
+          v_unit_price := round((v_custom_price_text)::numeric, 2);
+        end if;
+      end if;
     end if;
 
     -- Sanitize noodle choices (up to 2 distinct noodles when menu.has_noodle = true)

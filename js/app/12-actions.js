@@ -572,10 +572,12 @@ const actionHandlers = {
       const nextHidden = hiddenSizes.filter(id => id !== matchedHiddenId);
       syncRestoreBar(menuForm, "size", nextHidden);
       const roundedPrice = roundMoney(priceNum);
+      const allowTwChecked = Boolean(menuForm.elements?.namedItem("allowTakeaway")?.checked);
       grid.insertAdjacentHTML("beforeend", renderSizeSubCard({
         id: matchedHiddenId,
         label: tSize(matchedHiddenId),
         price: roundedPrice,
+        allowTakeaway: allowTwChecked,
         isAvail: true,
         custom: false,
         touched: matchedHiddenId !== "regular"
@@ -599,7 +601,8 @@ const actionHandlers = {
       return;
     }
     const id = `csize-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const html = renderSizeSubCard({ id, label, price: roundMoney(priceNum), isAvail: true, custom: true, touched: true });
+    const allowTwChecked = Boolean(menuForm.elements?.namedItem("allowTakeaway")?.checked);
+    const html = renderSizeSubCard({ id, label, price: roundMoney(priceNum), allowTakeaway: allowTwChecked, isAvail: true, custom: true, touched: true });
     grid.insertAdjacentHTML("beforeend", html);
     labelInput.value = "";
     priceInput.value = "";
@@ -627,10 +630,12 @@ const actionHandlers = {
     syncRestoreBar(menuForm, "size", nextHidden);
     const baseNum = Number(menuForm.elements?.namedItem("price")?.value);
     const price = Number.isFinite(baseNum) && baseNum > 0 ? roundMoney(baseNum + sizeMap[value].extra) : "";
+    const allowTwChecked = Boolean(menuForm.elements?.namedItem("allowTakeaway")?.checked);
     grid.insertAdjacentHTML("beforeend", renderSizeSubCard({
       id: value,
       label: tSize(value),
       price,
+      allowTakeaway: allowTwChecked,
       isAvail: true,
       custom: false,
       touched: false
@@ -1079,6 +1084,11 @@ const actionHandlers = {
   "edit-cart-line": ({ state, value }) => editCartLineDraft(state, value, "customer"),
   "draft-serve": ({ state, value }) => {
     if (!ui.draftItem) return;
+    const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
+    if (value === "true" && item && !supportsTakeaway(item)) {
+      showToast(t("takeawayNotAllowedToast"));
+      return;
+    }
     preserveDialogScroll(() => {
       ui.draftItem.takeaway = value === "true";
       itemModal(state);
@@ -1197,7 +1207,7 @@ const actionHandlers = {
     const normalized = {
       itemId: item.id,
       qty: draft.qty,
-      takeaway: Boolean(draft.takeaway),
+      takeaway: supportsTakeaway(item) ? Boolean(draft.takeaway) : false,
       size: sizeOpt ? sizeOpt.id : null,
       sizeLabel: sizeOpt?.custom ? sizeOpt.label : null,
       noodle: primaryNoodle,

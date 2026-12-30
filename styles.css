@@ -964,7 +964,7 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
 .cart-thumb { width: 48px; height: 36px; border-radius: 6px; flex: none; }
 .serve-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .serve-toggle-btn {
-  min-height: 42px;
+  min-height: 44px;
   border-radius: 8px;
   border: 1px solid var(--line-strong);
   background: var(--paper);
@@ -973,10 +973,31 @@ dialog::backdrop { background: rgba(17, 24, 39, 0.45); backdrop-filter: blur(2px
   font-weight: 700;
   padding: 6px 10px;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 2px;
 }
+.serve-btn-main { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.serve-btn-price { font-size: .8125rem; font-weight: 750; font-variant-numeric: tabular-nums; opacity: .9; }
+.dinein-only-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.dinein-only-banner svg { width: 17px; height: 17px; flex: none; }
+.size-sub-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.size-sub-price { display: grid; gap: 3px; min-width: 0; }
+.size-price-tag { font-size: .72rem; font-weight: 700; color: var(--muted); }
+.size-price-tag.is-takeaway { color: #6d28d9; }
+.takeaway-base-field { padding: 8px 10px; border-radius: 9px; background: #faf5ff; border: 1px solid #e9d5ff; }
 .serve-toggle-btn svg { width: 16px; height: 16px; }
 .serve-toggle-btn.is-active.is-dinein { background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; }
 .serve-toggle-btn.is-active.is-takeaway { background: #7c3aed; border-color: #6d28d9; color: #ffffff; }

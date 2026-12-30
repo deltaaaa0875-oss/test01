@@ -98,7 +98,7 @@ function confirmRemoveItemModal(order, itemIdx) {
   </div>`, true);
 }
 
-function renderSizeSubCard({ id, label, price, isAvail, custom, touched = false }) {
+function renderSizeSubCard({ id, label, price, takeawayPrice = "", allowTakeaway = true, isAvail, custom, touched = false }) {
   const safeId = escapeHtml(id);
   const safeLabel = escapeHtml(label);
   const hiddenInputs = custom
@@ -118,8 +118,15 @@ function renderSizeSubCard({ id, label, price, isAvail, custom, touched = false 
       </label>
       ${removeBtn}
     </div>
-    <div class="size-sub-price">
-      <input name="sizePrice_${safeId}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${price === "" ? "" : price}" aria-label="${safeLabel}" ${touched ? 'data-touched="1"' : ""}>
+    <div class="size-sub-prices">
+      <label class="size-sub-price">
+        <span class="size-price-tag">${t("fieldDineInPriceShort")}</span>
+        <input name="sizePrice_${safeId}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${price === "" ? "" : price}" aria-label="${safeLabel} (${escapeHtml(t("fieldDineInPriceShort"))})" ${touched ? 'data-touched="1"' : ""}>
+      </label>
+      <label class="size-sub-price size-sub-takeaway" ${allowTakeaway ? "" : "hidden"}>
+        <span class="size-price-tag is-takeaway">${t("fieldTakeawayPriceShort")}</span>
+        <input name="sizeTakeawayPrice_${safeId}" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${takeawayPrice === "" || takeawayPrice == null ? "" : takeawayPrice}" placeholder="${escapeHtml(t("takeawaySamePlaceholder"))}" aria-label="${safeLabel} (${escapeHtml(t("fieldTakeawayPriceShort"))})">
+      </label>
     </div>
   </div>`;
 }
@@ -200,6 +207,9 @@ function editModal(item) {
     .join("");
 
   const showSizeFlag = item ? supportsSize(item) : true;
+  const allowTakeawayFlag = item ? supportsTakeaway(item) : true;
+  const currentTakeawayPrice = item && Number.isFinite(Number(item.takeawayPrice)) && Number(item.takeawayPrice) > 0 ? item.takeawayPrice : "";
+  const currentTakeawaySizes = item?.takeawaySizePrices && typeof item.takeawaySizePrices === "object" ? item.takeawaySizePrices : {};
   const hasCustomSizePrices = Boolean(item && normalizeSizePrices(item.sizePrices, item.price));
   const hiddenSizes = item ? getItemHiddenSizes(item) : [];
   const allSizeOpts = item
@@ -217,6 +227,8 @@ function editModal(item) {
         id: opt.id,
         label: opt.custom ? opt.label : tSize(opt.id),
         price: opt.price,
+        takeawayPrice: currentTakeawaySizes[opt.id] ?? "",
+        allowTakeaway: allowTakeawayFlag,
         isAvail: !disabledSizeSet.has(opt.id),
         custom: opt.custom,
         touched: opt.custom || (hasCustomSizePrices && opt.id !== "regular")
@@ -299,6 +311,8 @@ function editModal(item) {
     </fieldset>
     <fieldset class="field option-flags-box">
       <legend>${t("fieldMenuOptionsLegend")}</legend>
+      <label class="toggle-field"><span>${t("fieldAllowTakeawayCheckbox")}</span><input name="allowTakeaway" type="checkbox" ${allowTakeawayFlag ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
+      <label class="field takeaway-base-field" id="menu-takeaway-base-price" ${allowTakeawayFlag && !showSizeFlag ? "" : "hidden"}>${t("fieldTakeawayPriceLabel")}<input name="takeawayPrice" type="number" inputmode="decimal" min="1" max="99999" step="0.01" value="${currentTakeawayPrice}" placeholder="${escapeHtml(t("takeawaySamePlaceholder"))}"></label>
       <label class="toggle-field"><span>${t("fieldHasSizeCheckbox")}</span><input name="hasSize" type="checkbox" ${showSizeFlag ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
       ${sizeSubHtml}
       <label class="toggle-field"><span>${t("fieldHasNoodleCheckbox")}</span><input name="hasNoodle" type="checkbox" ${showNoodleFlag ? "checked" : ""}><span class="toggle-track" aria-hidden="true"></span></label>
@@ -384,14 +398,20 @@ function itemModal(state) {
   if (showMeat && (!draft.meat || !meatMap[draft.meat])) {
     draft.meat = "pork";
   }
+  const allowTakeaway = supportsTakeaway(item);
+  if (!allowTakeaway && draft.takeaway) draft.takeaway = false;
   const allNoodlesSoldOut = showNoodle && getAvailableNoodlesForItem(item).length === 0;
   const allSizesSoldOut = showSize && getAvailableSizesForItem(item).length === 0;
   const selectedNoodles = showNoodle ? draft.noodles : [];
   const noNoodleSelected = showNoodle && !allNoodlesSoldOut && selectedNoodles.length === 0;
   const canConfirm = !allNoodlesSoldOut && !allSizesSoldOut && !noNoodleSelected;
   const defaultAvailSize = showSize ? getDefaultSizeForItem(item) : null;
-  const startPrice = defaultAvailSize ? lineUnitPrice(item, defaultAvailSize) : item.price;
-  const unitPrice = lineUnitPrice(item, showSize && draft.size ? draft.size : null);
+  const activeSizeId = showSize && draft.size ? draft.size : null;
+  const dineInPrice = lineUnitPrice(item, activeSizeId, false);
+  const takeawayPrice = lineUnitPrice(item, activeSizeId, true);
+  const hasDiffTakeawayPrice = allowTakeaway && takeawayPrice !== dineInPrice;
+  const startPrice = defaultAvailSize ? lineUnitPrice(item, defaultAvailSize, Boolean(draft.takeaway)) : lineUnitPrice(item, null, Boolean(draft.takeaway));
+  const unitPrice = lineUnitPrice(item, activeSizeId, Boolean(draft.takeaway));
   const totalPrice = roundMoney(unitPrice * draft.qty);
 
   modal(escapeHtml(itemName(item)), `
@@ -405,11 +425,17 @@ function itemModal(state) {
       </div>
 
       <div class="opt-section">
-        <div class="opt-section-head"><strong>${t("servingTypeTitle")}</strong><span class="opt-req">${t("pickOneReq")}</span></div>
-        <div class="serve-toggle" role="group" aria-label="${escapeHtml(t("servingTypeTitle"))}">
-          <button type="button" class="serve-toggle-btn ${!draft.takeaway ? "is-active is-dinein" : ""}" data-action="draft-serve" data-value="false" aria-pressed="${!draft.takeaway}">${icon("logo")} ${t("dineIn")}</button>
-          <button type="button" class="serve-toggle-btn ${draft.takeaway ? "is-active is-takeaway" : ""}" data-action="draft-serve" data-value="true" aria-pressed="${draft.takeaway}">${icon("bag")} ${t("takeaway")}</button>
-        </div>
+        <div class="opt-section-head"><strong>${t("servingTypeTitle")}</strong>${allowTakeaway ? `<span class="opt-req">${t("pickOneReq")}</span>` : ""}</div>
+        ${allowTakeaway ? `<div class="serve-toggle" role="group" aria-label="${escapeHtml(t("servingTypeTitle"))}">
+          <button type="button" class="serve-toggle-btn ${!draft.takeaway ? "is-active is-dinein" : ""}" data-action="draft-serve" data-value="false" aria-pressed="${!draft.takeaway}">
+            <span class="serve-btn-main">${icon("logo")} ${t("dineIn")}</span>
+            ${hasDiffTakeawayPrice ? `<span class="serve-btn-price">${money(dineInPrice)}</span>` : ""}
+          </button>
+          <button type="button" class="serve-toggle-btn ${draft.takeaway ? "is-active is-takeaway" : ""}" data-action="draft-serve" data-value="true" aria-pressed="${draft.takeaway}">
+            <span class="serve-btn-main">${icon("bag")} ${t("takeaway")}</span>
+            ${hasDiffTakeawayPrice ? `<span class="serve-btn-price">${money(takeawayPrice)}</span>` : ""}
+          </button>
+        </div>` : `<div class="dinein-only-banner" role="status">${icon("logo")}<span>${t("dineInOnlyBadge")}</span></div>`}
       </div>
 
       ${showNoodle ? `<div class="opt-section">
@@ -445,7 +471,7 @@ function itemModal(state) {
           ${getItemSizeOptions(item).map(opt => {
             const avail = isSizeAvailableForItem(item, opt.id);
             const selected = avail && draft.size === opt.id;
-            const sPrice = lineUnitPrice(item, opt.id);
+            const sPrice = lineUnitPrice(item, opt.id, Boolean(draft.takeaway));
             const labelText = escapeHtml(resolveSizeLabel(item, opt));
             return avail
               ? `<button type="button" class="size-card ${selected ? "is-selected" : ""}" data-action="draft-size" data-value="${escapeHtml(opt.id)}" role="radio" aria-checked="${selected}">

@@ -237,6 +237,21 @@ function validateAndMigrateState(raw) {
       } else {
         delete base.sizePrices;
       }
+      base.allowTakeaway = entry.allowTakeaway !== false;
+      const normalizedTwPrice = base.allowTakeaway && !base.hasSize ? normalizeTakeawayPrice(entry.takeawayPrice) : null;
+      if (normalizedTwPrice) {
+        base.takeawayPrice = normalizedTwPrice;
+      } else {
+        delete base.takeawayPrice;
+      }
+      const normalizedTwSizes = base.allowTakeaway && base.hasSize
+        ? normalizeTakeawaySizePrices(entry.takeawaySizePrices, base.customSizes)
+        : null;
+      if (normalizedTwSizes) {
+        base.takeawaySizePrices = normalizedTwSizes;
+      } else {
+        delete base.takeawaySizePrices;
+      }
       return base;
     });
 
