@@ -251,6 +251,7 @@ function resolveCart(state, list) {
       const noodleUnavailable = Boolean(needNoodle && (noodles.length === 0 || unavailableNoodles.length > 0));
       const meat = supportsMeat(item) ? (line.meat && meatMap[line.meat] ? line.meat : "pork") : null;
       const takeaway = supportsTakeaway(item) ? Boolean(line.takeaway) : false;
+      const sizeUnavailableForServing = Boolean(needSize && (!size || !isSizeAvailableForServing(item, size, takeaway)));
       return {
         ...item,
         basePrice: item.price,
@@ -260,7 +261,7 @@ function resolveCart(state, list) {
         takeaway,
         size,
         sizeLabel,
-        sizeUnavailable,
+        sizeUnavailable: sizeUnavailable || sizeUnavailableForServing,
         noodle,
         noodles,
         noodleLabel,

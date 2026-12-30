@@ -252,6 +252,9 @@ function validateAndMigrateState(raw) {
       } else {
         delete base.takeawaySizePrices;
       }
+      base.takeawayDisabledSizes = base.allowTakeaway && base.hasSize
+        ? normalizeTakeawayDisabledSizes(entry.takeawayDisabledSizes, base.customSizes)
+        : [];
       return base;
     });
 

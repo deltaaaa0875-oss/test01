@@ -1085,19 +1085,24 @@ const actionHandlers = {
   "draft-serve": ({ state, value }) => {
     if (!ui.draftItem) return;
     const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
-    if (value === "true" && item && !supportsTakeaway(item)) {
+    const nextTakeaway = value === "true";
+    const hasSizeOpts = item && supportsSize(item) && getItemSizeOptions(item).length > 0;
+    if (nextTakeaway && item && (!supportsTakeaway(item) || (hasSizeOpts && getAvailableSizesForServing(item, true).length === 0))) {
       showToast(t("takeawayNotAllowedToast"));
       return;
     }
     preserveDialogScroll(() => {
-      ui.draftItem.takeaway = value === "true";
+      ui.draftItem.takeaway = nextTakeaway;
+      if (hasSizeOpts && (!ui.draftItem.size || !isSizeAvailableForServing(item, ui.draftItem.size, nextTakeaway))) {
+        ui.draftItem.size = getDefaultSizeForServing(item, nextTakeaway);
+      }
       itemModal(state);
     });
   },
   "draft-size": ({ state, value }) => {
     if (!ui.draftItem || !value) return;
     const item = state.menu.find(entry => entry.id === ui.draftItem.itemId);
-    if (!item || !isSizeAvailableForItem(item, value)) return;
+    if (!item || !isSizeAvailableForServing(item, value, Boolean(ui.draftItem.takeaway))) return;
     preserveDialogScroll(() => {
       ui.draftItem.size = value;
       itemModal(state);
@@ -1192,8 +1197,9 @@ const actionHandlers = {
       showToast(t("toastSelectAtLeastOneNoodle"));
       return;
     }
-    if (hasSizeOpts && (!draft.size || !isSizeAvailableForItem(item, draft.size))) {
-      showToast(t("allSizesSoldOutWarn"));
+    const finalTakeaway = supportsTakeaway(item) ? Boolean(draft.takeaway) : false;
+    if (hasSizeOpts && (!draft.size || !isSizeAvailableForServing(item, draft.size, finalTakeaway))) {
+      showToast(finalTakeaway && draft.size && isSizeAvailableForItem(item, draft.size) ? t("takeawayNotAllowedToast") : t("allSizesSoldOutWarn"));
       return;
     }
 

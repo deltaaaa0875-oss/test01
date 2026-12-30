@@ -222,13 +222,20 @@ function handleMenuFormSubmit(event) {
   }
 
   let takeawaySizePrices = null;
+  let takeawayDisabledSizes = [];
   if (allowTakeaway && form.has("hasSize")) {
     const rawTwMap = {};
+    const twEnabledSet = new Set(form.getAll("takeawayEnabledSize").map(v => String(v || "").trim()));
     const sizeIdsToCheck = [
       ...sizeOptions.filter(opt => !hiddenSizeSet.has(opt.id)).map(opt => opt.id),
       ...customSizes.map(c => c.id)
     ];
+    takeawayDisabledSizes = normalizeTakeawayDisabledSizes(
+      sizeIdsToCheck.filter(id => !twEnabledSet.has(id)),
+      customSizes
+    );
     for (const sId of sizeIdsToCheck) {
+      if (!twEnabledSet.has(sId)) continue;
       const rawVal = String(form.get("sizeTakeawayPrice_" + sId) ?? "").trim();
       const fieldEl = event.target.elements.namedItem("sizeTakeawayPrice_" + sId);
       if (rawVal !== "") {
@@ -270,6 +277,7 @@ function handleMenuFormSubmit(event) {
     customNoodles,
     disabledNoodles,
     disabledSizes,
+    takeawayDisabledSizes,
     available: form.has("available")
   };
   if (sizePrices) {
@@ -915,6 +923,17 @@ async function handleChange(event) {
   if (target.name === "hasNoodle" && target.closest?.("#menu-form")) {
     const sub = dialog.querySelector("#menu-noodle-sub");
     if (sub) sub.hidden = !target.checked;
+    return;
+  }
+  if (target.name === "takeawayEnabledSize" && target.closest?.("#menu-form")) {
+    const wrap = target.closest(".size-sub-takeaway");
+    const priceInput = wrap?.querySelector('input[type="number"]');
+    if (wrap) wrap.classList.toggle("is-tw-off", !target.checked);
+    if (priceInput) {
+      priceInput.disabled = !target.checked;
+      priceInput.placeholder = target.checked ? t("takeawaySamePlaceholder") : t("dineInOnlyShort");
+      if (!target.checked) priceInput.value = "";
+    }
     return;
   }
   if (target.name === "enabledSize" && target.closest?.("#menu-form")) {

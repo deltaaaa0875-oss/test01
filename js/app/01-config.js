@@ -270,6 +270,34 @@ function normalizeTakeawaySizePrices(raw, customSizes = []) {
   return hasAny ? out : null;
 }
 
+function normalizeTakeawayDisabledSizes(raw, customSizes = []) {
+  return normalizeDisabledSizes(raw, customSizes);
+}
+
+function getItemTakeawayDisabledSizes(item) {
+  return normalizeTakeawayDisabledSizes(item?.takeawayDisabledSizes, getItemCustomSizes(item));
+}
+
+function isSizeAllowedForTakeaway(item, sizeId) {
+  if (!supportsTakeaway(item)) return false;
+  if (!sizeId) return true;
+  return !getItemTakeawayDisabledSizes(item).includes(sizeId);
+}
+
+function isSizeAvailableForServing(item, sizeId, takeaway = false) {
+  if (!isSizeAvailableForItem(item, sizeId)) return false;
+  if (takeaway && !isSizeAllowedForTakeaway(item, sizeId)) return false;
+  return true;
+}
+
+function getAvailableSizesForServing(item, takeaway = false) {
+  return getItemSizeOptions(item).filter(opt => isSizeAvailableForServing(item, opt.id, takeaway));
+}
+
+function getDefaultSizeForServing(item, takeaway = false) {
+  return getAvailableSizesForServing(item, takeaway)[0]?.id || null;
+}
+
 function getItemSizePrices(item) {
   const base = Number.isFinite(Number(item?.price)) && Number(item.price) > 0 ? Number(item.price) : 0;
   const custom = normalizeSizePrices(item?.sizePrices, base);

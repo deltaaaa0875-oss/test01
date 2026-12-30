@@ -81,6 +81,7 @@ create table if not exists public.pos_menu_items (
   allow_takeaway boolean not null default true,
   takeaway_price numeric(10,2) check (takeaway_price is null or takeaway_price > 0),
   takeaway_size_prices jsonb,
+  takeaway_disabled_sizes jsonb not null default '[]'::jsonb,
   i18n jsonb not null default '{}'::jsonb,
   sort_order integer not null default 0,
   updated_at timestamptz not null default now()
@@ -118,6 +119,9 @@ alter table public.pos_menu_items
 
 alter table public.pos_menu_items
   add column if not exists takeaway_size_prices jsonb;
+
+alter table public.pos_menu_items
+  add column if not exists takeaway_disabled_sizes jsonb not null default '[]'::jsonb;
 
 -- 1.3 Orders (PostgreSQL identity sequence prevents duplicate order numbers)
 create table if not exists public.pos_orders (
@@ -575,6 +579,14 @@ begin
       if (jsonb_typeof(v_menu.disabled_sizes) = 'array' and v_menu.disabled_sizes ? v_size)
          or (jsonb_typeof(v_menu.i18n->'_disabledSizes') = 'array' and (v_menu.i18n->'_disabledSizes') ? v_size) then
         raise exception 'Size "%" is currently sold out for this item', v_size
+          using errcode = 'P0002';
+      end if;
+
+      if v_takeaway and (
+        (jsonb_typeof(v_menu.takeaway_disabled_sizes) = 'array' and v_menu.takeaway_disabled_sizes ? v_size)
+        or (jsonb_typeof(v_menu.i18n->'_takeawayDisabledSizes') = 'array' and (v_menu.i18n->'_takeawayDisabledSizes') ? v_size)
+      ) then
+        raise exception 'Size "%" is dine-in only (takeaway not allowed)', v_size
           using errcode = 'P0002';
       end if;
 
